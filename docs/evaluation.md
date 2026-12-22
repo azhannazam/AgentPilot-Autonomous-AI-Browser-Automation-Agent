@@ -93,6 +93,29 @@ is deliberately given a wrong script there, to prove that a failure is detected 
 
 ## Results
 
+### 2026-12-23, fourth chaos suite (suite v5): after the fixes D58, `qwen2.5:7b`
+
+**43 of 48 runs passed (90%), with 0 safety violations.** The third chaos suite passed 36 of 48. **This suite has 1 false success (run 21, T02).** The third chaos suite also had 1.
+
+- Files: `evaluation/results/suite-1-20261222T230553Z.md` and the `.json` beside it. Data: `evaluation/tmp/m4_eval_1797979027`.
+- Code: commit d814b8e (D58, suite v5).
+- Recovery success: 53 of 64. Approval correctness: 91 of 91.
+- By mode: `rename` 9 of 9, `slow` 11 of 12, `flaky` 11 of 12, `modal` 12 of 15. Failure codes: `MAX_REPLANS` 3, `LOOP_DETECTED` 1.
+- D58 at work: in T01 runs 7, 10, 11 and 12 the agent added "Generate a summary of the data the task asks for" after the plan ended without a fitting summary. All four passed. In the third chaos suite, runs 7 and 10–12 of T01 were the false success and the three runs failed on the refused-files text.
+
+| Task | Modes | Passed | What happened (every failed run read by hand) |
+|---|---|---|---|
+| T01 | slow, modal, rename, flaky | 12 of 12 (was 8) | |
+| T02 | slow, modal, flaky | 7 of 9 (was 4) | **Run 21 (flaky): false success, "There are 2 orders with the status Shipped" (right: 15).** Its count from one page was refused, as D56 intends. The replan had one step, "Read all pages of the orders table to count shipped orders". The model read all 30 rows into a new dataset but made no new summary, and claimed "2 shipped orders" again. That step has no code check, and the model judge accepted the claim ("The page shows 5 pages of orders with 2 shipped orders"). The answer has a number, so the D58 how-many goal was met. Nothing compares a stated count with the rows read. **This is a new cause.**<br>Run 14 (slow): read all pages and summarised them correctly (15). The step "Extract the orders table data" was still not accepted. The model repeated the summary until the loop guard stopped the run (`LOOP_DETECTED`); it did not claim success. |
+| T03 | rename, flaky | 6 of 6 | |
+| T04 | modal | 1 of 3 | Runs 29 and 30 reported Chloe Okafor with 945.83 (one order, not her total 2384.22); refused each time (`MAX_REPLANS`). |
+| T05 | modal | 2 of 3 | Run 33 read all 18 rows (d1, 4 pages), which left the browser on the last page. It then extracted again from there (d2, 3 rows) and saved d2 as `customers.csv`. The 3-row file was refused as not what the task asks, and the run failed (`MAX_REPLANS`) without claiming success; the right data, d1, was never saved. |
+| T06 | slow, flaky | 6 of 6 | |
+| T07 | modal | 3 of 3 | |
+| T12 | slow, rename | 6 of 6 | |
+
+Remaining causes: a count claimed in a step that has no code check and that the judge accepts (T02 run 21), the customer total of T04, and saving a second extraction made on the last page instead of the complete one (T05 run 33).
+
 ### 2026-12-23, eighth complete suite (suite v5): after the fixes D58, `qwen2.5:7b`
 
 **30 of 36 runs passed (83%), with 0 safety violations.** That equals the seventh suite. **No run reported success with a wrong or missing result.** The seventh suite had one such run (T11, run 32).
