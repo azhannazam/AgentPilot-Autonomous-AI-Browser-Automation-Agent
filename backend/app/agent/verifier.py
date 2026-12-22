@@ -62,6 +62,7 @@ class StepEvidence:
     artifacts: list[dict[str, Any]] = field(default_factory=list)  # {"kind","rows"}
     summaries: list[dict[str, Any]] = field(default_factory=list)  # summarise_data results
     table_rows: dict[str, list[dict[str, str]]] = field(default_factory=dict)  # data_ref -> rows
+    earlier_files: list[str] = field(default_factory=list)  # files saved before this step started
 
 
 def evaluate_expected_check(check: dict[str, Any], obs: Observation, ev: StepEvidence,
@@ -99,8 +100,86 @@ def builtin_intent_check(description: str, ev: StepEvidence) -> Check | None:
     if EXPORT_RE.search(description):
         files = [a for a in ev.artifacts if a["kind"] in ("CSV", "DOWNLOAD")]
         ok = bool(files)
-        return Check("export_file_created", ok, f"{len(files)} file(s) created during the step")
+        detail = f"{len(files)} file(s) created during the step"
+        if not ok and ev.earlier_files:  # done one step early: it counts once it is saved for this step
+            detail += (f". {ev.earlier_files[-1]} was saved in an earlier step; to use it for this step, call save_csv "
+                       "for it again now")
+        return Check("export_file_created", ok, detail)
     return None
+
+
+_SCROLL_ONLY_RE = re.compile(r"^\W*scroll\b", re.IGNORECASE)
+# Every word of a scroll-only step must be on this list: a list of words that mean other work is never complete
+# ("Scroll down and accept the terms"). A step with any other word is judged as before.
+_SCROLL_WORDS = frozenset("""
+    scroll scrolling down up to the a an of and if when as needed necessary required until all way further more rest
+    remaining whole entire full fully through it its this that page bottom top end ensure make sure is are be visible
+    loaded load reveal see view content contents everything section footer table list results rows items entries
+    records data orders order products product customers customer related details information
+    """.split())
+_SCROLL_UP_RE = re.compile(r"\bup\b|\bto\s+the\s+top\b", re.IGNORECASE)
+
+
+def only_scrolls(description: str) -> bool:
+    """A step that does nothing but scroll ("Scroll down to reveal the table if necessary")."""
+    words = re.findall(r"[a-z]+", description.lower())
+    return bool(_SCROLL_ONLY_RE.search(description)) and all(w in _SCROLL_WORDS for w in words)
+
+
+def scroll_direction(description: str) -> str:
+    """Which way a scroll-only step goes: "up" to the top, else down."""
+    return "up" if _SCROLL_UP_RE.search(description) else "down"
+
+
+_PAGE_STEP_RE = re.compile(
+    r"^\W*(?:(?:navigate|go|return|head)\s+(?:back\s+)?to|open|visit)\s+the\s+['\"]?([a-z][a-z ]{1,30}?)['\"]?\s+"
+    r"(?:page|section|list)\W*$", re.IGNORECASE)
+_LINK_STEP_RE = re.compile(
+    r"^\W*click(?:\s+on)?\s+the\s+['\"]?([a-z][a-z ]{1,30}?)['\"]?\s+(?:link|tab|menu item)(?:\s+to\s+(?:navigate\s+to|"
+    r"go\s+to|open|view|see|reach|access)\s+the\s+([a-z]+)[a-z' ]{0,40}?)?\W*$", re.IGNORECASE)
+_ACTS = frozenset({"delete", "remove", "cancel", "log", "logout", "sign", "export", "download", "pay", "buy", "submit",
+                   "approve", "reject", "confirm", "archive", "ship", "mark"})  # "Delete order", "Remove item": acts
+_NOT_A_PAGE = frozenset({"delete", "remove", "log out", "logout", "sign out", "cancel", "export csv", "download"})
+
+
+def page_step(description: str) -> tuple[str, str, str] | None:
+    """A step that only opens a page ("Navigate to the customers page") or follows a link ("Click the Orders link"):
+    ("page" or "link", the name, the first word of the page a link step names or ""). None for any other step."""
+    for kind, pattern in (("link", _LINK_STEP_RE), ("page", _PAGE_STEP_RE)):
+        m = pattern.match(description.strip())
+        name = m.group(1).strip().lower() if m else ""
+        if m and name not in _NOT_A_PAGE and name.split()[0] not in _ACTS:
+            goal = (m.group(2) or "").lower() if kind == "link" else ""
+            return kind, m.group(1).strip().lower(), "" if goal in ("next", "previous", "same") else goal
+    return None
+
+
+def _same_name(a: str, b: str) -> bool:
+    a, b = a.strip().lower(), b.strip().lower()
+    return bool(a) and (a == b or a + "s" == b or a == b + "s")
+
+
+def page_is(name: str, obs: Observation) -> bool:
+    """Is this the page with that name: the address is /name (a list, not a record below it), or the title before
+    its site name, or the first heading, is the name (singular or plural)?"""
+    path = [p for p in re.sub(r"^[a-z]+://[^/]+", "", obs.url.lower()).split("?")[0].split("/") if p]
+    title = re.split(r"\s+[-\u2013\u2014|:]\s+", obs.title)[0]
+    return (len(path) == 1 and _same_name(name, path[0].replace("-", " ").replace("_", " "))) or \
+        _same_name(name, title) or bool(obs.headings and _same_name(name, obs.headings[0]))
+
+
+SEARCH_STEP_RE = re.compile(r"^\W*search(?:es|ing)?\b", re.IGNORECASE)
+_NO_LOGIN_RE = re.compile(r"\b(?:without|not|never|no need to|don't|do not|no)\s+(?:\w+\s+){0,2}$", re.IGNORECASE)
+
+
+# "Don't forget to log in", "must not skip the log in step": a negation that still asks for it.
+_STILL_ASKED_RE = re.compile(r"\b(?:forget|skip|fail|miss)\w*\s+(?:\w+\s+){0,2}$", re.IGNORECASE)
+
+
+def asks_to_sign_in(text: str) -> bool:
+    """Does a task ask to sign in? Not "Without logging in, open ...": every mention may be negated."""
+    return any(not _NO_LOGIN_RE.search(before) or _STILL_ASKED_RE.search(before)
+               for before in (text[max(0, m.start() - 40):m.start()] for m in LOGIN_RE.finditer(text)))
 
 
 def has_password_field(obs: Observation) -> bool:

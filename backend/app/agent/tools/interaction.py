@@ -466,7 +466,8 @@ class Scroll(Tool):
             delta)
         await asyncio.sleep(0.2)  # let lazy content render
         at_edge = (delta > 0 and before >= max_y - 1) or (delta < 0 and before <= 0)
-        note = {"note": "The whole page is visible; scrolling shows nothing more."} if max_y < 1 else {}
+        note = {"note": "The whole page is visible; scrolling shows nothing more."} if max_y < 1 else {
+            "note": "This is the end of the page; scrolling further shows nothing more."} if at_edge else {}
         return ToolResult(data={"scroll_y": round(after), "scroll_max": round(max_y), "at_edge": at_edge, **note},
                           internal={"moved": abs(after - before) >= 1, "at_edge": at_edge})
 

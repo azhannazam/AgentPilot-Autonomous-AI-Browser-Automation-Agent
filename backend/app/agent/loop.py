@@ -106,6 +106,10 @@ class AgentDeps:
     check_llm_health: bool = True
 
 
+# Failures that a refused sign-in explains better (D55). Limits and safety stops keep their own code.
+_AUTH_MASKED = frozenset({"LOOP_DETECTED", "MAX_REPLANS", "AGENT_GAVE_UP", "LLM_INVALID_OUTPUT", "GOAL_NOT_MET"})
+
+
 @dataclass
 class ActOutcome:
     status: str
@@ -248,6 +252,11 @@ class AgentLoop:
             self._finish(run_id, "CANCELLED", outcome_summary=self._outcome_summary(ctx) if ctx else None)
             final_status = "CANCELLED"
         except FatalAgentError as exc:
+            if ctx is not None and exc.code in _AUTH_MASKED and ctx.login_rejections and not ctx.sign_ins and \
+                    verifier.asks_to_sign_in(ctx.instruction):
+                # Whatever stopped the run, the sign-in the task asks for was refused and never accepted (spec 9.7).
+                exc = FatalAgentError("The site rejected the sign-in. Check the stored credential (Settings - "
+                                      "Credentials) and run the task again.", code="AUTH_FAILED")
             log.warning("run failed", extra={"code": exc.code, "error": exc.message})
             if isinstance(exc, LimitReached):
                 self.deps.events.publish(run_id, "limit.reached", {"code": exc.code, "message": exc.message})
@@ -414,6 +423,10 @@ class AgentLoop:
                     r["status"] or r.get("failed") or r.get("aborted") for r in ctx.changes):
                 break
             await asyncio.sleep(0.25)
+        if ctx.login_rejections and not ctx.sign_ins and verifier.asks_to_sign_in(ctx.instruction):
+            # The task asks to sign in, the site refused it, and no sign-in was accepted since (spec 9.7).
+            raise FatalAgentError("The site rejected the sign-in. Check the stored credential (Settings - "
+                                  "Credentials) and run the task again.", code="AUTH_FAILED")
         # Without an answer or an error the request may well have worked: in doubt nothing is missing.
         changed = any((r["status"] or 0) < 400 and not r.get("failed") for r in ctx.changes)
         goal = goals.missing(ctx.instruction, answered=bool(ctx.summaries or ctx.answers), files=bool(ctx.files),
@@ -478,7 +491,7 @@ class AgentLoop:
         self._mark_step(step.id, "RUNNING")
         self.deps.events.publish(ctx.run_id, "step.started", {"step_no": step.step_no,
                                                               "description": step.description})
-        ctx.evidence = verifier.StepEvidence()
+        ctx.evidence = verifier.StepEvidence(earlier_files=[str(f.get("name", "")) for f in ctx.files][-3:])
         rec = recovery.StepRecoveryState()
         loop_detector = getattr(ctx, "_loop_detector", None)
         if loop_detector is None:
@@ -914,6 +927,21 @@ class AgentLoop:
             # The site's own message is in the page state and in the check; notes to the model never quote a page.
             error_message = "The site rejected the sign-in. Do not retry the same credentials more than once."
             checks.append(Check("login_accepted", False, shown or "sign-in form shown again"))
+        # ---- DATA: one page of a longer list? Judged on the page the rows were read from, when they were read.
+        if ok and call.tool == "extract_table" and result is not None and result.data.get("data_ref"):
+            n = int(result.data.get("row_count") or 0)
+            part = next(((first, total) for first, shown, total in hints.page_parts([hints.page_text(after)])
+                         if shown == n), None)
+            if part is None and result.data.get("more_pages"):
+                part = (None, 0)
+            if part is not None:
+                ctx.data_parts[str(result.data["data_ref"])] = part
+        # ---- SEARCH: typed, but is it sent? A "search" step is not done before that.
+        if ok and call.tool == "type_text" and ((target or {}).get("_form") or {}).get("search") and \
+                not call.args.get("press_enter"):
+            ctx.unsent_search = after.url
+        elif ctx.unsent_search and (after.url != ctx.unsent_search or len(session.visited) > visited_before):
+            ctx.unsent_search = None
         # ---- CHANGES (D50): what an approved action sent, not that a button or link was clicked. A confirm box may
         # still be answered with no, and the site may refuse. A link that changes data is not seen: whether the page it
         # leads to still asks for the change cannot be told reliably. Signing in or out is not what a task asks for.
@@ -1031,8 +1059,14 @@ class AgentLoop:
                 Check("answer_stated", False, "the evidence holds no information from the page")], reason=(
                     "the evidence does not state the answer. Put the information itself in evidence, with the values "
                     "from the page"))
+        if ctx.unsent_search and verifier.SEARCH_STEP_RE.search(step.description):
+            reason = "the search text is typed but the search was not sent: click its search button or press Enter"
+            return verifier.StepVerdict(met=False, method="answer_check", reason=reason,
+                                        checks=[Check("search_sent", False, reason)])
         asked = f"{step.description}\n{ctx.instruction}" if reports else step.description
-        part = hints.part_of_total(asked, evidence, obs, [r for _, r in ctx.datasets.values()])
+        part = hints.part_of_total(asked, evidence, obs, [r for _, r in ctx.datasets.values()]) or \
+            hints.from_part_of_data(asked, evidence, [(r, ctx.data_parts.get(ref)) for ref, (_, r) in
+                                                      ctx.datasets.items()], task=ctx.instruction)
         if part:
             return verifier.StepVerdict(met=False, method="answer_check", reason=part,
                                         checks=[Check("whole_count", False, part)])
@@ -1080,9 +1114,13 @@ class AgentLoop:
                 page_table = await self._visible_table_rows(ctx.session)
             c = verifier.evaluate_expected_check(check, obs, ctx.evidence, page_table)
             return verifier.StepVerdict(met=c.passed, method="deterministic", checks=[c], reason=c.detail)
-        return await verifier.llm_verify(self.deps.gateway, ctx.run_id,
-                                         step={"description": step.description,
-                                               "success_criteria": step.success_criteria},
+        asked = {"description": step.description, "success_criteria": step.success_criteria}
+        if no_data:  # a "summary" with no table read: the judge looks for the answer, not for a summary (D55)
+            asked = {"description": f"State the answer to the task: {ctx.instruction}",
+                     "success_criteria": "The evidence states what the task asks for, and the page or the text that "
+                                         "was read shows exactly that for the person or record the task names. No "
+                                         "table was read, so no summary of data is expected"}
+        return await verifier.llm_verify(self.deps.gateway, ctx.run_id, step=asked,
                                          evidence=evidence, obs=obs,
                                          data_read=data_read,
                                          max_calls=int(ctx.limits["max_llm_calls_per_run"]))
@@ -1111,6 +1149,23 @@ class AgentLoop:
         if builtin is not None:
             return verifier.StepVerdict(met=True, method="auto_builtin", checks=[builtin],
                                         reason=builtin.detail) if builtin.passed else None
+        if out.call.tool == "scroll" and verifier.only_scrolls(step.description) and out.result is not None and (
+                out.result.data.get("scroll_max") == 0 or (out.result.internal.get("at_edge") and
+                                                           out.call.args.get("direction") ==
+                                                           verifier.scroll_direction(step.description))):
+            # Scrolling "if necessary": at the end of the page there is nothing more to reveal.
+            return verifier.StepVerdict(met=True, method="auto_builtin", reason="the end of the page is reached",
+                                        checks=[Check("page_end_reached", True, "nothing more to scroll")])
+        # Only for a step without its own check: a check the plan gave decides that step (D11).
+        opens = None if step.expected_check_json else verifier.page_step(step.description)
+        if opens and out.status == "SUCCEEDED" and out.call.tool in ("click", "navigate") and out.after is not None:
+            kind, name, goal = opens
+            followed = kind == "link" and out.call.tool == "click" and (out.target or {}).get("role") == "link" and \
+                str((out.target or {}).get("name", "")).strip().strip("'\"").lower() == name and \
+                not verifier.has_password_field(out.after) and (not goal or verifier.page_is(goal, out.after))
+            if followed or (kind == "page" and verifier.page_is(name, out.after)):
+                return verifier.StepVerdict(met=True, method="auto_builtin", reason=f"the {name} {kind} is open",
+                                            checks=[Check("page_open", True, out.after.url)])
         if signed_in_during_step and ctx.session is not None:
             obs = await observe(ctx.session, int(ctx.limits["observation_token_budget"]))
             login = verifier.login_intent_check(step.description, signed_in_during_step, obs)

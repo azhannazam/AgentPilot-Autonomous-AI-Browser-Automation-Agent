@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from app.agent.observer import Observation
 from app.agent.policy import is_sign_out_label
@@ -348,6 +350,181 @@ def part_of_total(asked: str, answer: str, obs: Observation,
                         f"is already filtered to what is asked, the count is {int(total)}; otherwise filter it, "
                         "or read all pages with extract_table")
     return None
+
+
+EXTREME_RE = re.compile(r"\b(highest|largest|biggest|most|maximum|max|top|greatest|lowest|smallest|least|minimum|"
+                        r"min|fewest|cheapest)\b", re.IGNORECASE)
+_LOW_RE = re.compile(r"\b(lowest|smallest|least|minimum|min|fewest|cheapest)\b", re.IGNORECASE)
+
+
+def _number(value: Any) -> Decimal | None:
+    if re.search(r"[^\W\d_]", str(value)):  # "ORD-19" is a name, not the number -19
+        return None
+    text = re.sub(r"[^\d.\-]", "", str(value).replace(",", ""))
+    try:
+        return Decimal(text) if re.fullmatch(r"-?\d+(?:\.\d+)?", text) else None
+    except InvalidOperation:
+        return None
+
+
+def page_parts(texts: Iterable[str]) -> list[tuple[int | None, int, int]]:
+    """(first row, rows shown, rows in all) from "Showing 1-10 of 30" lines."""
+    out = []
+    for text in texts:
+        for first, last, total, _ in PART_RE.findall(text or ""):
+            shown = int(last) - int(first) + 1 if first else int(last)
+            if 0 < shown < int(total):
+                out.append((int(first) if first else None, shown, int(total)))
+    return out
+
+
+_UNITS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen " \
+         "seventeen eighteen nineteen".split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+_WORD_NUMBER_RE = re.compile(rf"\b(?:({'|'.join(_TENS)})(?:[- ]({'|'.join(_UNITS[:9])}))?|({'|'.join(_UNITS)}))\b",
+                             re.IGNORECASE)
+
+
+def _word_numbers(text: str) -> set[Decimal]:
+    """Numbers written in words ("thirty orders"), up to 99."""
+    out = set()
+    for tens, unit, alone in _WORD_NUMBER_RE.findall(text):
+        if alone:
+            out.add(Decimal(_UNITS.index(alone.lower()) + 1))
+        else:
+            out.add(Decimal(10 * (_TENS.index(tens.lower()) + 2) + (_UNITS.index(unit.lower()) + 1 if unit else 0)))
+    return out
+
+
+# Questions about one page of a list on purpose ("Which order on the first page ...").
+_THIS_PAGE_RE = re.compile(r"\b(?:on|of|from|in)\s+(?:the\s+)?(?:first|this|current|same|last|next|second|1st|2nd|"
+                           r"\d+(?:st|nd|rd|th))\s+page\b|\bpage\s+\d+\b", re.IGNORECASE)
+
+
+def _extreme(rows: list[dict[str, str]], column: str, low: bool) -> Decimal | None:
+    values = [_number(r.get(column)) for r in rows]
+    if not values or any(v is None for v in values):
+        return None
+    return min(values) if low else max(values)  # type: ignore[type-var]
+
+
+def _names_row(row: dict[str, str], answer: str) -> bool:
+    """Does the answer name this row by one of its words-only cells ("Priya Patel", "ORD-19")?"""
+    low = answer.lower()
+    return any(len(v) >= 3 and _number(v) is None and re.search(rf"(?<!\w){re.escape(v.lower())}(?!\w)", low)
+               for v in (str(c).strip() for c in row.values()))
+
+
+def from_part_of_data(asked: str, answer: str,
+                      datasets: Iterable[tuple[list[dict[str, str]], tuple[int | None, int] | None]],
+                      task: str = "") -> str | None:
+    """Why a count or a highest/lowest value comes from only part of the rows. Each dataset comes with what was known
+    when it was read: None if it was not one page of a longer list, else (first row number or None, rows in all or 0
+    if unknown). A complete dataset that gives the same answer, a total the answer states and a question about one
+    page on purpose are never refused. None when part-of-the-data cannot be shown."""
+    stored = [(rows, part) for rows, part in datasets if rows]
+    if not stored or _THIS_PAGE_RE.search(asked):
+        return None
+    stated = {n for n in (_number(v) for v in re.findall(r"(?<![\w.])-?[\d,]*\d(?:\.\d+)?", _without_records(answer)))
+              if n is not None}
+    totals = stated | _word_numbers(answer)
+    complete = [rows for rows, part in stored if part is None]
+    longest = max(len(rows) for rows, _ in stored)
+
+    def read_all(total: int) -> bool:  # all rows of that list were read, or the answer states how many there are
+        return bool(total) and (Decimal(total) in totals or longest >= total)
+
+    def where(part: tuple[int | None, int]) -> str:
+        return f"the list has {part[1]}" if part[1] else "the list has more pages"
+
+    if COUNT_RE.search(asked) and not {Decimal(c) for c in counts(complete, answer)} & stated:
+        for rows, part in stored:
+            if part is not None and not read_all(part[1]) and {Decimal(c) for c in counts([rows], answer)} & stated:
+                return (f"this count comes from the {len(rows)} rows of one page, but {where(part)}. Read all pages "
+                        "with extract_table (all_pages: true) and count again")
+    # Highest/lowest: the step's words, or the task's when the answer itself claims one ("Priya Patel has the highest
+    # order total, 2217.53"). Only an answer that names the row is judged.
+    asked, answer_said = _RECENT_RE.sub(" ", asked), _RECENT_RE.sub(" ", answer)  # "most recent" is no highest value
+    wanted = asked if EXTREME_RE.search(asked) else f"{asked}\n{_RECENT_RE.sub(' ', task)}" if EXTREME_RE.search(
+        answer_said) else asked
+    if not EXTREME_RE.search(wanted) or _THIS_PAGE_RE.search(wanted) or _RANKED_RE.search(wanted):
+        return None
+    low = bool(_LOW_RE.search(wanted))
+    high = not low or bool(re.search(r"\b(highest|largest|biggest|most|maximum|max|top|greatest)\b", wanted, re.I))
+    largest = max((rows for rows, _ in stored), key=len)
+    wrong = _not_the_extreme(answer, stated, [rows for rows, part in stored if part is None and len(rows) == longest],
+                             [rows for rows, _ in stored], low, high, wanted)
+    if wrong:
+        return wrong
+    for rows, part in stored:
+        columns = [c for c in rows[0] if all(_number(r.get(c)) is not None for r in rows)]
+        for column in columns:
+            values = [_number(r[column]) for r in rows]
+            best = min(values) if low else max(values)  # type: ignore[type-var]
+            if best not in stated or not any(_names_row(r, answer) for r in rows if _number(r[column]) == best):
+                continue
+            if rows is not largest and len(rows) < len(largest) and _is_slice(rows, largest) and column in largest[0]:
+                full = _extreme(largest, column, low)
+                if full != best:
+                    return (f"{best} is the {'lowest' if low else 'highest'} {column} of {len(rows)} rows only; all "
+                            f"{len(largest)} rows that were read have {full}")
+            if part is None or read_all(part[1]):
+                continue
+            if any(column in other[0] and _extreme(other, column, low) == best for other in complete):
+                continue  # complete data gives the same value
+            if part[0] in (1, None) and len(values) > 1 and values[0] == best and all(
+                    (a <= b) if low else (a >= b) for a, b in zip(values, values[1:], strict=False)):  # type: ignore[operator]
+                continue  # the first page of a list sorted by this column holds its extreme
+            return (f"{best} is the {'lowest' if low else 'highest'} {column} of one page only, but {where(part)}. "
+                    "Read all pages with extract_table (all_pages: true) first")
+    return None
+
+
+def _not_the_extreme(answer: str, stated: set[Decimal], whole: list[list[dict[str, str]]],
+                     every: list[list[dict[str, str]]], low: bool, high: bool, wanted: str) -> str | None:
+    """An answer that names a row with its value ("Rosa Lopez with 1108.73") where that value is the highest (lowest)
+    of no table that was read, while a table with all rows has another. None when any named value is an extreme.
+    A question that names a value of the table ("the shipped order with the highest total") is about those rows."""
+    claims, wrong = 0, None
+    for read in every:
+        rows = _asked_rows(read, wanted)  # all rows of a complete table that have the named value are all such rows
+        if not rows:
+            continue
+        columns = [c for c in rows[0] if all(_number(r.get(c)) is not None for r in rows)]
+        for column in columns:
+            values = [_number(r[column]) for r in rows]
+            ends = ({min(values)} if low else set()) | ({max(values)} if high else set())  # type: ignore[type-var]
+            for row in rows:
+                if _number(row[column]) in stated and _names_row(row, answer):
+                    if _number(row[column]) in ends:
+                        return None
+                    claims += 1
+                    if wrong is None and any(read is w for w in whole):
+                        best = min(values) if low else max(values)  # type: ignore[type-var]
+                        wrong = (f"{_number(row[column])} is not the {'lowest' if low else 'highest'} {column}: of all "
+                                 f"{len(rows)} rows that were read, it is {best}")
+    return wrong if claims else None
+
+
+_RECENT_RE = re.compile(r"\bmost\s+recent\w*", re.IGNORECASE)
+# "The second highest", "the top 3": not the one extreme.
+_RANKED_RE = re.compile(r"\b(?:second|third|fourth|fifth|next|\d+(?:st|nd|rd|th))\s+(?:highest|largest|biggest|most|"
+                        r"greatest|lowest|smallest|least|cheapest)\b|\btop\s+(?:\d+|two|three|four|five|ten)\b",
+                        re.IGNORECASE)
+
+
+def _asked_rows(rows: list[dict[str, str]], wanted: str) -> list[dict[str, str]]:
+    """The rows with a value the question names ("shipped", "Ava Archer"), or all rows when it names none."""
+    low = wanted.lower()
+    named = {v for r in rows for v in (str(c).strip() for c in r.values())
+             if len(v) >= 3 and re.search(r"[^\W\d_]", v) and re.search(rf"(?<!\w){re.escape(v.lower())}(?!\w)", low)}
+    return [r for r in rows if named & {str(c).strip() for c in r.values()}] if named else rows
+
+
+def _is_slice(part: list[dict[str, str]], whole: list[dict[str, str]]) -> bool:
+    """Are the rows of ``part`` a run of rows of ``whole``, as one page of it is?"""
+    n = len(part)
+    return any(whole[i:i + n] == part for i in range(len(whole) - n + 1))
 
 
 def typed_note(element_id: str, after: Observation) -> str | None:

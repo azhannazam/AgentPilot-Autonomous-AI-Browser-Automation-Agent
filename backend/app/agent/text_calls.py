@@ -19,6 +19,9 @@ _WRAPPERS = (("<tool_call>", "</tool_call>"), ("```json", "```"), ("```", "```")
 MAX_CHARS = 4000
 _NAMED_RE = re.compile(r"([a-z_]+)\s*(\(?)\s*(\{.*\})\s*(\)?)", re.DOTALL)
 _HEAD_RE = re.compile(r"([a-z_]+)(?:\s+|\((?=.*\)$))(?=[a-z_]+\s*[:=])", re.DOTALL)
+# "step_done with evidence "..." and reasoning "..."": connecting words, still nothing else.
+_WITH_RE = re.compile(r"([a-z_]+)\s+with\s+(?=[a-z_]+\s+\")")
+_WITH_PAIR_RE = re.compile(r"([a-z_]+)\s+(\"(?:[^\"\\]|\\.)*\")(?:\s+and\s+|\s*,\s*|\s*$)", re.DOTALL)
 _PAIR_RE = re.compile(r"([a-z_]+)\s*[:=]\s*(\"(?:[^\"\\]|\\.)*\"|true|false|-?\d+)\s*(?:,\s*)?", re.DOTALL)
 
 
@@ -59,6 +62,19 @@ def parse(content: str) -> ToolCall | None:
     named = _NAMED_RE.fullmatch(text)
     if named and bool(named.group(2)) == bool(named.group(4)):
         return _call(named.group(1), _object(named.group(3)))
+    with_ = _WITH_RE.match(text)
+    if with_:
+        args, at = {}, with_.end()
+        while at < len(text):
+            pair = _WITH_PAIR_RE.match(text, at)
+            if pair is None or pair.group(1) in args or pair.end() == at:
+                return None
+            try:
+                args[pair.group(1)] = json.loads(pair.group(2), strict=False)
+            except ValueError:
+                return None
+            at = pair.end()
+        return _call(with_.group(1), args) if args and text.rstrip()[-1] == '"' else None
     head = _HEAD_RE.match(text)
     if head:
         if text[head.end() - 1] == "(":  # scroll(direction="down")

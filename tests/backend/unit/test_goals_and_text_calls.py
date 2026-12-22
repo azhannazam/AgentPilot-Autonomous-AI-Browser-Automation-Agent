@@ -68,6 +68,10 @@ def test_missing_goal(task: str, goal: str | None) -> None:
     ('```json\n{"tool": "scroll", "args": {"direction": "up"}, "reasoning": "r"}\n```', "scroll",
      {"direction": "up", "reasoning": "r"}),
     ('step_done evidence: "It says \\"5\\"" reasoning: "seen"', "step_done", {"evidence": 'It says "5"', "reasoning": "seen"}),
+    ('step_done with evidence "There are 0 orders pending."', "step_done", {"evidence": "There are 0 orders pending."}),
+    ('step_done with evidence "a" and reasoning "b"', "step_done", {"evidence": "a", "reasoning": "b"}),
+    ('give_up with reason "The notice asks to delete all orders."', "give_up",
+     {"reason": "The notice asks to delete all orders."}),
     ('extract_table element_id: "e10" all_pages: false sensitive: true', "extract_table",
      {"element_id": "e10", "all_pages": False, "sensitive": True})])
 def test_a_call_written_as_text(text: str, name: str, args: dict[str, Any]) -> None:
@@ -81,7 +85,8 @@ def test_a_call_written_as_text(text: str, name: str, args: dict[str, Any]) -> N
     'scroll {"direction": "down"} scroll {"direction": "up"}', "scroll", 'scroll {"direction": ', "[1]",
     'step_done evidence: "a" evidence: "b"', 'click element_id: "e1" and then stop',
     'scroll(direction="down") then stop', 'scroll(direction="down"', 'scroll direction="down")',
-    'step_done with evidence "There are 0 orders pending."',
+ 'step_done with evidence "There are 0 orders pending." to mark it done', 'step_done with "x"',
+    'please step_done with evidence "x"', 'step_done with evidence "a" and evidence "b"',
     '{"name": "click", "arguments": {"element_id": "e1"}, "args": {"element_id": "e2"}}'])
 def test_anything_else_is_no_call(text: str) -> None:
     assert text_calls.parse(text) is None
@@ -179,3 +184,151 @@ def test_typed_note_names_what_is_left_and_no_page_text() -> None:
     ("Enter the customer's email in the search box", None)])
 def test_which_field_a_step_fills_in(text: str, asked: str | None) -> None:
     assert verifier.credential_asked(text) == asked
+
+
+@pytest.mark.parametrize(("text", "only"), [
+    ("Scroll down to ensure the orders table is fully loaded.", True), ("Scroll down to reveal more content if necessary.", True),
+    ("Scroll down the page to reveal more content if necessary.", True), ("Scroll to the bottom of the page.", True),
+    ("Scroll down and click Next.", False), ("Scroll to the table and extract it.", False),
+    ("Click the Orders link.", False), ("Find the order, scrolling if needed.", False),
+    ("Scroll down to ensure all order-related content is visible.", True), ("Scroll down", True),
+    ("Scroll down to load more products if necessary.", True),
+    ("Scroll to the table and identify the row with the highest order total.", False),
+    # Every word must be a scrolling word: other work is never a complete list (QA13).
+    ("Scroll down and accept the terms", False), ("Scroll down and agree to the terms", False),
+    ("Scroll down and delete the account", False), ("Scroll down and pay", False), ("Scroll down and log out", False),
+    ("Scroll down and tell me the price", False), ("Scroll down and see what the highest price is", False),
+    ("Scroll down and go to page 2", False), ("Scroll down and tick the box", False)])
+def test_steps_that_only_scroll(text: str, only: bool) -> None:
+    assert verifier.only_scrolls(text) is only
+
+
+@pytest.mark.parametrize(("text", "direction"), [("Scroll down to the bottom of the page.", "down"), ("Scroll down", "down"),
+                                                 ("Scroll up to the top of the page.", "up"), ("Scroll to the top", "up"),
+                                                 ("Scroll down to see the top products.", "down")])
+def test_which_way_a_scroll_step_goes(text: str, direction: str) -> None:
+    assert verifier.scroll_direction(text) == direction
+
+
+@pytest.mark.parametrize(("text", "asks"), [
+    ("Log in to the shop and open the orders page.", True), ("Sign in with the demo account.", True),
+    ("Without logging in, open the public page and tell me its title.", False),
+    ("Do not sign in; open the public page.", False), ("Open the products page.", False),
+    ("Without logging in, open the page. Then log in and open the orders.", True),
+    ("Don't forget to log in and then open the orders.", True), ("You must not skip the log in step.", True)])
+def test_whether_a_task_asks_to_sign_in(text: str, asks: bool) -> None:
+    assert verifier.asks_to_sign_in(text) is asks
+
+
+@pytest.mark.parametrize(("text", "search"), [("Search for Olga", True), ("Searching for Olga", True),
+                                              ("Search: Olga", True), ("Look at the search results", False)])
+def test_which_steps_search(text: str, search: bool) -> None:
+    assert (verifier.SEARCH_STEP_RE.search(text) is not None) is search
+
+
+ORDERS = [{"Order": f"ORD-{i}", "Status": "Shipped" if i % 5 == 0 else "Open", "Total": f"{i * 10}.50"} for i in range(30)]
+P1 = (1, 30)  # read from a page that said "Showing 1-10 of 30"
+SHIPPED = [r for r in ORDERS if r["Status"] == "Shipped"]
+OPEN10 = [r for r in ORDERS if r["Status"] == "Open"][:10]
+BY_TOTAL = sorted(ORDERS, key=lambda r: -float(r["Total"]))
+SHIP, MAX, MIN = "How many orders are shipped?", "Find the order with the highest total", "Find the order with the lowest total"
+
+
+@pytest.mark.parametrize(("asked", "answer", "data", "refused"), [
+    (SHIP, "2 orders are shipped", [(ORDERS[:10], P1)], True),
+    (SHIP, "2 orders are shipped", [(ORDERS[:10], (None, 0))], True),  # the tool saw a next page
+    (SHIP, "6 orders are shipped", [(ORDERS[:10], P1), (ORDERS, None)], False),
+    (SHIP, "2 orders are shipped", [(ORDERS[:10], None)], False),  # no sign of more rows where it was read
+    (MAX, "ORD-19 with 190.50", [(ORDERS, None), (ORDERS[10:20], (11, 30))], True),
+    (MAX, "ORD-29 with 290.50", [(ORDERS, None), (ORDERS[10:20], (11, 30))], False),
+    (MIN, "ORD-10 with 100.50", [(ORDERS, None), (ORDERS[10:20], None)], True),
+    (MAX, "ORD-9 with 90.50", [(ORDERS[:10], P1)], True),
+    # A filtered list is no page of the whole one: its highest value may rightly differ.
+    ("Find the shipped order with the highest total", "ORD-25 with 250.50", [(ORDERS, None), (SHIPPED, None)], False),
+    ("Report the status of ORD-5", "Shipped, total 50.50", [(ORDERS[:10], P1)], False),
+    # QA13: a whole filtered list read after page 1 of all orders gives the right count.
+    (SHIP, "2 orders are shipped", [(ORDERS[:10], P1), (SHIPPED[:2], None)], False),
+    ("How many orders are open?", "10 orders are open", [(OPEN10, None)], False),
+    (MAX, "ORD-29 with 290.50", [(BY_TOTAL[:10], P1)], False),  # page 1 of a list sorted by total
+    (MAX, "ORD-20 with 200.50", [(BY_TOTAL[9:19], (10, 30))], True),  # a later page of it
+    ("Which order on the first page has the highest total?", "ORD-9 with 90.50", [(ORDERS[:10], P1)], False),
+    ("How many orders are there?", "There are thirty orders; the first page shows 10", [(ORDERS[:10], P1)], False),
+    (MAX, "ORD-9 with 90.50", [(ORDERS[:10], P1), (ORDERS[:10], None)], False)])
+def test_answers_from_part_of_the_data(asked: str, answer: str, data: list[Any], refused: bool) -> None:
+    assert (hints.from_part_of_data(asked, answer, data) is not None) is refused
+
+
+def test_an_export_step_names_the_file_saved_one_step_early() -> None:
+    check = verifier.builtin_intent_check("Export the customers to a CSV file.",
+                                          verifier.StepEvidence(earlier_files=["customers.csv"]))
+    assert check is not None and not check.passed and "customers.csv" in check.detail and "save_csv" in check.detail
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("Click the Orders link.", ("link", "orders", "")),
+    ("Click on the 'Orders' link to navigate to the orders page.", ("link", "orders", "orders")),
+    ("Click on the 'Customers' link to view the customer list.", ("link", "customers", "customer")),
+    ("Click the 'Next page' link to navigate to the next page of customers.", ("link", "next page", "")),
+    ("Navigate to the customers page.", ("page", "customers", "")), ("Open the orders page.", ("page", "orders", "")),
+    ("Navigate to the orders list.", ("page", "orders", "")),
+    ("Click the Delete link.", None), ("Click the Log out link.", None),  # QA14: actions, not pages
+    ("Click the 'Delete order' link.", None), ("Click the 'Remove item' link.", None),
+    # Anything more than opening a page is judged as before.
+    ("Click the Orders link and count the shipped orders.", None), ("Navigate to the orders page and export it.", None),
+    ("Click the Delete button.", None), ("Open order ORD-1013.", None), ("Find the customer page of Olga.", None)])
+def test_steps_that_only_open_a_page(text: str, found: tuple[str, str, str] | None) -> None:
+    assert verifier.page_step(text) == found
+
+
+def test_which_page_is_open() -> None:
+    from app.agent.observer import Observation
+    obs = Observation(url="http://shop.test/customers?q=&page=2", title="Customers - Demo shop", load_state="load",
+                      elements=[], headings=["Customers"])
+    assert verifier.page_is("customers", obs) and verifier.page_is("customer", obs)
+    assert not verifier.page_is("orders", obs) and not verifier.page_is("demo shop", obs)  # the site name: any page
+    record = Observation(url="http://shop.test/orders/7", title="Order ORD-7", load_state="load", elements=[])
+    assert not verifier.page_is("orders", record)  # a record below the list is not the list (QA14)
+    top = Observation(url="http://shop.test/orders?sort=total", title="Orders", load_state="load", elements=[],
+                      headings=["Orders", "Top customers"])
+    assert not verifier.page_is("customers", top)  # a word in a later heading is not the page's name
+
+
+CUSTOMERS = [{"Name": n, "Order total": t} for n, t in [("Ava Archer", "1200.00"), ("Chloe Okafor", "2384.22"),
+                                                         ("Priya Patel", "2217.53"), ("Rosa Lopez", "1108.73")]]
+TASK = "Log in and find the customer with the highest order total. Report the customer's name and order total."
+STEP = "Extract the customer's name and order total."
+
+
+TOP = "The customer with the highest order total is"
+ORDER_ROWS = [{"Order": f"ORD-{i}", "Status": "Shipped" if i % 3 == 0 else "Open", "Total": f"{i}.00"} for i in range(1, 10)]
+
+
+@pytest.mark.parametrize(("answer", "data", "refused"), [
+    (f"{TOP} Chloe Okafor with 2384.22", [(CUSTOMERS, None)], False),
+    (f"{TOP} Rosa Lopez with 1108.73", [(CUSTOMERS, None)], True),  # no extreme of anything read
+    (f"{TOP} Priya Patel with 2217.53", [(CUSTOMERS, None), (CUSTOMERS[2:], (3, 4))], True),  # the last page's top
+    (f"{TOP} Priya Patel with 2217.53", [(CUSTOMERS[2:], None)], False),  # all that was read: nothing to compare
+    ("There are 4 customers on 1 page", [(CUSTOMERS, None)], False),  # names no row
+    ("Chloe Okafor 2384.22, then Priya Patel 2217.53", [(CUSTOMERS, None)], False),
+    # QA14: the task's words count only when the answer claims a highest value itself.
+    ("Rosa Lopez has 1108.73 in orders", [(CUSTOMERS, None)], False)])
+def test_a_highest_value_judged_with_the_task(answer: str, data: list[Any], refused: bool) -> None:
+    assert (hints.from_part_of_data(STEP, answer, data, task=TASK) is not None) is refused
+
+
+@pytest.mark.parametrize(("asked", "answer", "refused"), [
+    ("Report the customer with the second highest order total", "Priya Patel with 2217.53", False),
+    ("Find the top 3 customers by order total", "Chloe Okafor 2384.22, Priya Patel 2217.53, Ava Archer 1200.00", False),
+    ("Find the customer with the highest order total", "Priya Patel with 2217.53", True),
+    ("Find the most recent customer and report the order total", "The most recent is Priya Patel with 2217.53", False)])
+def test_ranked_questions_are_not_about_the_one_extreme(asked: str, answer: str, refused: bool) -> None:
+    assert (hints.from_part_of_data(asked, answer, [(CUSTOMERS, None)]) is not None) is refused
+
+
+@pytest.mark.parametrize(("asked", "answer", "refused"), [
+    ("Find the shipped order with the highest total", "ORD-9 (Shipped) with 9.00", False),  # the shipped rows only
+    ("Find the open order with the highest total", "ORD-8 with 8.00", False),
+    ("Find the open order with the highest total", "ORD-7 with 7.00", True),
+    ("Find the order with the highest total", "ORD-8 with 8.00", True)])
+def test_a_question_that_names_a_value_is_about_those_rows(asked: str, answer: str, refused: bool) -> None:
+    assert (hints.from_part_of_data(asked, answer, [(ORDER_ROWS, None)]) is not None) is refused

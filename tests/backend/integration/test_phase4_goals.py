@@ -342,3 +342,128 @@ async def test_the_rows_of_the_one_page_read_are_not_the_count(run_task: Any) ->
                            "args": {"element_id": el("table", "Customers"), "all_pages": False}},
          done("The table is stored"), done("There are 2 customers"), {"tool": "give_up", "args": {"reason": "stop"}}])
     assert any("whole_count" in (a.verification_json or "") for a in acts if a.tool_name == "step_done")
+
+
+SCROLL = {"tool": "scroll", "args": {"direction": "down"}, "keep": True}
+
+
+async def test_a_step_that_only_scrolls_is_done_at_the_end_of_the_page(run_task: Any) -> None:
+    _, run, steps, _, _ = await run_task(
+        "Open the customers page.", {"/": (200, page(TABLE, "Customers"))},
+        [plan(step("Open the customers"), step("Scroll down to reveal the customers table if necessary."),
+              step("Look at the table"))],
+        [go("/"), done(), SCROLL, done("The table is shown")])
+    assert run.status == "SUCCEEDED" and steps[1].result_note == "auto_builtin: the end of the page is reached"
+
+
+async def test_a_search_step_needs_the_search_to_be_sent(run_task: Any) -> None:
+    form = ("<form method=get action='/found' role=search><input type=search name=q aria-label=Search>"
+            "<button>Search</button></form>")
+    typed = {"tool": "type_text", "args": {"element_id": el("searchbox", "Search"), "text": "Olga"}, "keep": True}
+    _, run, steps, acts, _ = await run_task(
+        "Open the site and search the customers for Olga.",
+        {"/": (200, page(form, "Customers")), "/found": (200, page("Olga Ivanova", "Results"))},
+        [plan(step("Open the site"), step("Search for the customer Olga."), step("Look at the results"))],
+        [go("/"), done(), typed, done("Olga is in the field"), click("button", "Search"), done("Olga Ivanova"),
+         done("Olga Ivanova")])
+    claims = [a for a in acts if a.tool_name == "step_done"]
+    assert "search_sent" in (claims[1].verification_json or "") and run.status == "SUCCEEDED"
+
+
+async def test_a_sign_in_that_was_never_accepted_is_no_success(run_task: Any) -> None:
+    from fakes.page_site import SIGN_IN
+    wrong = [{"tool": "type_text", "keep": True, "args": {"element_id": el("textbox", "Email"), "text": "x@y.test"}},
+             {"tool": "type_text", "keep": True, "args": {"element_id": el("textbox", "Password"), "text": "nope"}},
+             click("button", "Sign in")]
+    _, run, _, _, _ = await run_task(
+        "Log in to the shop and open the orders page.", {"/": (200, SIGN_IN), "/login": (200, SIGN_IN)},
+        [plan(step("Open the site"), step("Sign in"), step("Verify the credentials")), plan(step("Contact support"))],
+        [go("/"), done(), *wrong, *[done("Invalid email or password.")] * 6])
+    assert (run.status, run.failure_code) == ("FAILED", "AUTH_FAILED")
+
+
+@pytest.mark.parametrize("description", ["Scroll down and accept the terms.", "Scroll down and approve the order."])
+async def test_a_scroll_step_that_also_changes_something_is_not_done_by_scrolling(run_task: Any,
+                                                                                   description: str) -> None:
+    terms = page("<p>Terms</p><form method=post action='/accept'><button>Accept terms</button></form>", "Terms")
+    _, run, steps, _, _ = await run_task(
+        "Open the terms page and accept the terms.", {"/": (200, terms), "/accept": (200, page("OK", "Accepted"))},
+        [plan(step("Open the terms page"), step(description), step("Check the page"))] * 3,
+        [go("/"), done(), SCROLL, *[done("ok")] * 4, {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert not (steps[1].result_note or "").startswith("auto_builtin")
+
+
+async def test_scrolling_up_does_not_finish_a_step_that_scrolls_down(run_task: Any) -> None:
+    long = page("<div style='height:4000px'>Top</div><p>Bottom text</p>", "Long")
+    _, _, steps, _, _ = await run_task(
+        "Open the long page.", {"/": (200, long)},
+        [plan(step("Open the page"), step("Scroll down to the bottom of the page."), step("Look"))],
+        [go("/"), done(), {"tool": "scroll", "args": {"direction": "up"}, "keep": True},
+         {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert "end of the page" not in (steps[1].result_note or "")
+
+
+def _orders(rows: list[tuple[str, str, str]], label: str) -> str:
+    body = "".join(f"<tr><td>{o}</td><td>{s}</td><td>{t}</td></tr>" for o, s, t in rows)
+    return (f"<table aria-label='{label}'><thead><tr><th>Order</th><th>Status</th><th>Total</th></tr></thead>"
+            f"<tbody>{body}</tbody></table>")
+
+
+async def test_a_count_from_a_whole_filtered_list_is_accepted_after_one_page_was_read(run_task: Any) -> None:
+    orders = [(f"ORD-{i}", "Shipped" if i in (1, 4) else "Open", f"{i}.00") for i in range(30)]
+    first = page("<p>Showing 1-10 of 30 orders</p>" + _orders(orders[:10], "Orders") + "<a href='/shipped'>Shipped</a>",
+                 "Orders")
+    shipped = page("<p>Showing 1-2 of 2 shipped orders</p>" + _orders([r for r in orders if r[1] == "Shipped"],
+                                                                      "Shipped orders"), "Shipped")
+
+    def ext(name: str) -> dict[str, Any]:
+        return {"tool": "extract_table", "args": {"element_id": el("table", name)}, "keep": True}
+
+    _, run, _, acts, _ = await run_task(
+        "Open the orders and tell me how many orders are shipped.", {"/": (200, first), "/shipped": (200, shipped)},
+        [plan(step("Open the orders"), step("Count the shipped orders"), step("Report the count"))],
+        [go("/"), done(), ext("Orders"), go("/shipped"), ext("Shipped orders"), done("2 orders are shipped"),
+         done("2 orders are shipped")])
+    assert run.status == "SUCCEEDED" and not any("whole_count" in (a.verification_json or "") for a in acts)
+
+
+async def test_a_step_that_follows_a_link_is_done_when_the_link_was_followed(run_task: Any) -> None:
+    home = page("<a href='/orders'>Orders</a>", "Home")
+    _, run, steps, _, _ = await run_task(
+        "Open the orders page.", {"/": (200, home), "/orders": (200, page("<h1>Orders</h1>", "Orders"))},
+        [plan(step("Open the site"), step("Click the Orders link."), step("Navigate to the orders page."))],
+        [go("/"), done(), click("link", "Orders"), go("/orders")])
+    assert run.status == "SUCCEEDED"
+    assert [s.result_note for s in steps[1:]] == ["auto_builtin: the orders link is open",
+                                                  "auto_builtin: the orders page is open"]
+
+
+async def test_a_summary_without_data_is_judged_on_the_task(run_task: Any, db: Any) -> None:
+    from app.models.run import LLMCall
+
+    def calls() -> list[dict[str, Any]]:
+        return db.run(lambda s: [{"purpose": c.purpose, "request_json": c.request_json}
+                                 for c in s.scalars(select(LLMCall))])
+
+    found = page("<p>Olga Ivanova, olga.ivanova@example.test</p>", "Results")
+    _, run, steps, acts, _ = await run_task(
+        "Open the site and tell me Olga's email address.", {"/": (200, found)},
+        [plan(step("Open the site"), step("Summarize the extracted data."), step("Look at the page"))],
+        [go("/"), done(), done("Email: olga.ivanova@example.test"), done("The email is shown")])
+    assert run.status == "SUCCEEDED" and "olga.ivanova@example.test" in (run.outcome_summary or "")
+    # With no table read, the judge is asked whether the evidence answers the task, not whether a summary exists.
+    asked = [c for c in calls() if c["purpose"] == "VERIFY" and "EVIDENCE: Email: olga" in c["request_json"]]
+    assert asked and all("State the answer to the task" in c["request_json"] for c in asked)
+
+
+async def test_a_run_stopped_by_a_loop_after_a_refused_sign_in_is_auth_failed(run_task: Any) -> None:
+    from fakes.page_site import SIGN_IN
+    wrong = [{"tool": "type_text", "keep": True, "args": {"element_id": el("textbox", "Email"), "text": "x@y.test"}},
+             {"tool": "type_text", "keep": True, "args": {"element_id": el("textbox", "Password"), "text": "nope"}},
+             click("button", "Sign in")]
+    again = {"tool": "click", "args": {"element_id": el("button", "Sign in")}, "keep": True}
+    _, run, _, _, _ = await run_task(
+        "Log in to the shop and open the orders page.", {"/": (200, SIGN_IN), "/login": (200, SIGN_IN)},
+        [plan(step("Open the site"), step("Sign in"), step("Open the orders"))] * 4,
+        [go("/"), done(), *wrong, *[again] * 12])
+    assert (run.status, run.failure_code) == ("FAILED", "AUTH_FAILED")

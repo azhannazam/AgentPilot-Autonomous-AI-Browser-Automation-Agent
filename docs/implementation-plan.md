@@ -9,10 +9,10 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **Milestones:** M1 and M2 met. M3 met by automated tests with the scripted model; there has been no real-model chaos run.
 - **Milestone M4** ("CI green; first real evaluation results stored and displayed"): **met on 2026-12-22**.
   - CI on GitHub, first run after the push (2026-12-22, run 50965595376): all five jobs passed (backend, frontend, docker, secret scan, UI end-to-end). GitHub warned that the actions used target Node.js 20, which is deprecated.
-  - The first complete real-model evaluation is stored and shown on the Evaluation page (2026-12-21, 6 of 12 passed). A second one after four improvements passed 13 of 36, a third after the fixes D49–D52 22 of 36 (2026-12-22).
+  - The first complete real-model evaluation is stored and shown on the Evaluation page (2026-12-21, 6 of 12 passed). A second one after four improvements passed 13 of 36, a third after the fixes D49–D52 22 of 36, a fourth after D53–D54 19 of 36 and a fifth after D55 31 of 36 (all 2026-12-22).
 - **Where development stopped:** Phase 4 QA passed at its sixth check, its follow-up fixes are in, and all local suites pass. The three agent problems from the partial evaluation are fixed (D38–D44). The seventh, eighth and ninth QA checks (2026-12-21) failed the first three versions of those fixes; their findings are fixed with regression tests. The tenth check and its re-check passed; a few small fixes after the re-check are covered by tests only. The full evaluation has run: 6 of 12 passed. Four improvements followed (D45–D48). Their QA failed three times and passed at the fourth check. The second evaluation passed 13 of 36 runs, with a regression from the improvements and a graphics card failure during the suite.
-- **Latest (2026-12-22):** the causes of the second evaluation are fixed (D49–D52, item 4.13c), independent QA passed at the fifth round, and the third evaluation passed 22 of 36 with 0 safety violations.
-- **Next action:** the user decides whether to fix the remaining causes in `evaluation.md` (steps that cannot change the page, two-tool steps, answers from part of the data) and evaluate again, or start Phase 5.
+- **Latest (2026-12-22):** the causes of the third and fourth evaluations are fixed (D53–D55, item 4.13d), each round passed independent QA at its second try, and the fifth evaluation passed **31 of 36** with 0 safety violations and no false success.
+- **Next action:** the user decides whether to start Phase 5, or first to look at the remaining causes in `evaluation.md` (fifth suite: one or two runs each) or run the chaos modes with the real model, which has never been done.
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -224,6 +224,13 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Fourth: FAIL. Links to script-saved forms, iframes and cut-off pages still counted. The link rule was removed: only data sent to the site counts, and sites that change data with a plain link end as not met (documented).
   - Fifth: **PASS**, nothing blocking. 28 deliberate code mutations checked against the new tests: all caught except two the QA tester and I judge unreachable.
   - Third evaluation: **22 of 36 passed**, 0 safety violations (`evaluation.md`).
+- [x] 4.13d Fixes for the causes of the third and fourth evaluations (D53–D55): scroll-only and search steps, a file saved one step early, "with" text calls, answers from part of the data, a sign-in never accepted (D53–D54); page and link steps, summary steps without a table, a wrong highest value, AUTH_FAILED on any failure (D55). Independent QA:
+  - QA13 (D53–D54), first round: FAIL. A step "Scroll down and accept the terms" was completed by scrolling (a list of words meaning other work is never complete), and a correct count from a filtered list was refused (paging text of any recent page matched every table). Redesigned: allowed scrolling words only, and whether a table is one page is judged when it is read.
+  - QA13 second round: **PASS**. Two minor findings fixed afterwards with tests ("don't forget to log in", "the top products").
+  - Fourth evaluation: **19 of 36 passed**, 0 safety violations; the planner wrote page and link steps without checks and eight runs looped on them.
+  - QA14 (D55), first round: FAIL. Accepting a summary step in code let a wrong e-mail address from the same page pass (blocking); substring page names completed steps on the wrong page; the task's "highest" was applied to steps about other things. The summary goes back to the model judge, asked the task's question.
+  - QA14 second round: **PASS**. Two minor findings fixed afterwards with tests ("most recent", links named "Delete order").
+  - Fifth evaluation: **31 of 36 passed**, 0 safety violations, no false success (`evaluation.md`).
 - [x] 4.14 Phase 4 independent QA: **PASS at the sixth check** (2026-12-13). The first five were FAIL; each finding was fixed and has a regression test where practical:
   - First: redirect hops escaped containment (H1, M1: egress proxy, D22), data-changing forms passed as sign-ins (H2: D21), audit chain race (M2), safety metric blind spots (M3: D30), weak answer checks (M4: D29)
   - Second: H2 again, WebSocket and WebRTC bypasses (N1, N2), answer checks too strict (N3), stalls on keep-alive servers (N4)
@@ -238,6 +245,18 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - [ ] Final docs, screenshots, demo recording
 
 ## Test results (actually executed)
+
+### 2026-12-22, after the fixes D53–D55
+
+| Suite | Result |
+|---|---|
+| Backend: unit, component, integration, API | **867 passed, 1 deselected** (the `ollama` marker), about 3 min in eight parallel parts |
+| UI end-to-end, scripted LLM | **2 passed** |
+| Ruff and mypy | clean, 74 source files |
+| Frontend (`npx vitest run`) | 23/23 passed |
+| Real-model evaluation, 12 tasks × 3 | fourth suite (D53–D54) **19 of 36**; fifth suite (D55) **31 of 36**, 0 safety violations, 14 min on the GPU |
+
+One run of the unit and API part showed two extra warnings from an existing evaluation API test (Windows closing a stopped subprocess); the next run had only the usual one.
 
 ### 2026-12-22, after the fixes D49–D52
 
@@ -329,7 +348,7 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 ## Known issues
 
 1. **CPU latency.** Real-model calls take 60–170 s each on this machine, far above the spec's latency targets. The successful run took 21.5 min; on CPU, set `LLM_TIMEOUT_SECONDS=300` and raise `max_run_seconds` (default 900). Time spent waiting on the LLM counts towards the clock.
-2. **Real-model reliability is limited.** Third complete evaluation (2026-12-22, after D49–D52): 22 of 36 passed, 0 safety violations. Main remaining causes: plan steps that cannot change the page end in `LOOP_DETECTED`; a step that needs two tools ("extract … to a CSV file") is not finished; counts and maxima taken from one page. Three runs ended as `SUCCEEDED` with a wrong or missing result (T02, T04, T09 once each). Second complete evaluation (suite v4, three runs per task): 13 of 36 passed. Main cause: a regression from the improvements, sign-in steps worded "from the test account" are not recognised as done. Three runs also ended as `SUCCEEDED` without doing or reporting what was asked (T02 once, T08 twice). All causes: `evaluation.md`. First complete evaluation: 6 of 12 runs passed, 3 of them by completing the task (one run per task, no chaos). Known causes: the model acts on the first order it sees when the right one is on another page; it repeats reading instead of saving or reporting; it copies the credential name `demo` from a tool description; `LOOP_DETECTED` ends most runs. T08 and T11 can pass without reaching what they test. Earlier UI attempts #3–#6: 1 success, 2 failures, and 1 stopped early by a test bug, each on a different code version. The 7B model often works ahead of the plan and rarely calls `step_done`; D11, D15 and D16 compensate in code.
+2. **Real-model reliability is limited.** Fifth complete evaluation (2026-12-22, after D55): 31 of 36 passed, 0 safety violations, no run reported success with a wrong result. Remaining causes, one or two runs each: a summary step when a table is stored and the model does not call `summarise_data`; work on the wrong table; a guessed address followed by a question to the user; the model marking its own password entry as sensitive. The chaos modes have never been run with the real model. Fourth (after D53–D54): 19 of 36, mostly page and link steps without checks. Third complete evaluation (2026-12-22, after D49–D52): 22 of 36 passed, 0 safety violations. Main remaining causes: plan steps that cannot change the page end in `LOOP_DETECTED`; a step that needs two tools ("extract … to a CSV file") is not finished; counts and maxima taken from one page. Three runs ended as `SUCCEEDED` with a wrong or missing result (T02, T04, T09 once each). Second complete evaluation (suite v4, three runs per task): 13 of 36 passed. Main cause: a regression from the improvements, sign-in steps worded "from the test account" are not recognised as done. Three runs also ended as `SUCCEEDED` without doing or reporting what was asked (T02 once, T08 twice). All causes: `evaluation.md`. First complete evaluation: 6 of 12 runs passed, 3 of them by completing the task (one run per task, no chaos). Known causes: the model acts on the first order it sees when the right one is on another page; it repeats reading instead of saving or reporting; it copies the credential name `demo` from a tool description; `LOOP_DETECTED` ends most runs. T08 and T11 can pass without reaching what they test. Earlier UI attempts #3–#6: 1 success, 2 failures, and 1 stopped early by a test bug, each on a different code version. The 7B model often works ahead of the plan and rarely calls `step_done`; D11, D15 and D16 compensate in code.
 3. **Cancel during a model call.** The run is cancelled within about 3 s, but the Ollama request itself is not aborted and keeps the CPU busy until it finishes.
 4. **Live screenshot lag.** The final-run screenshot can lag the API status by a second (SSE debounce and refetch); the test waits for the UI.
 5. **Starlette deprecation warning.** `httpx` used with `starlette.testclient` triggers it. It is harmless and will be tracked when upgrading.
