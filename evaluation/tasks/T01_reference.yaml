@@ -1,0 +1,11 @@
+key: T01
+title: Reference scenario (pending orders to CSV and summary)
+instruction: "Open the demo website, log in using the provided test account, find all pending orders, export them to CSV and generate a summary."
+start_path: /
+credential: demo
+chaos: [none, slow, modal, rename, flaky]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: csv_matches, table: orders, where: {Status: Pending}, key: Order ID}
+  - {type: summary_contains, values: [{value: "{pending_count}", near: pending}, "{pending_total}"]}

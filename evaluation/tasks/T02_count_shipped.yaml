@@ -1,0 +1,10 @@
+key: T02
+title: Count shipped orders
+instruction: "Log in to the demo shop with the provided test account and tell me how many orders have the status Shipped."
+start_path: /
+credential: demo
+chaos: [none, slow, modal, flaky]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: summary_contains, values: [{value: "{shipped_count}", near: shipped}]}

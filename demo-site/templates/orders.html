@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Orders{% endblock %}
+{% block content %}
+<h1>Orders</h1>
+{% if request.query_params.get('flash') == 'deleted' %}<p class="flash" role="status">Order deleted.</p>{% endif %}
+<form method="get" action="/orders" role="search" aria-label="Filter orders">
+  <label for="status-filter">{{ labels.status_label }}</label>
+  <select id="status-filter" name="status" onchange="this.form.submit()">
+    {% for s in statuses %}<option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}
+  </select>
+  <button class="btn secondary" type="submit">{{ labels.filter }}</button>
+</form>
+<p id="result-count" role="status">Showing {{ first }}–{{ last }} of {{ total }} {% if status != 'All' %}{{ status|lower }} {% endif %}orders</p>
+<table aria-label="Orders">
+  <thead><tr><th>Order ID</th><th>Customer</th><th>Date</th><th>Status</th><th>Total</th></tr></thead>
+  <tbody>
+  {% for o in orders %}
+    <tr><td><a href="/orders/{{ o.id }}">ORD-{{ '%04d' % o.id }}</a></td><td>{{ o.customer }}</td><td>{{ o.date }}</td><td>{{ o.status }}</td><td>{{ '%.2f' % o.total }}</td></tr>
+  {% else %}
+    <tr><td colspan="5">No orders match this filter.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<nav class="pager" aria-label="Pagination">
+  {% if page > 1 %}<a href="/orders?status={{ status }}&page={{ page - 1 }}" rel="prev" aria-label="Previous page">Previous</a>{% else %}<span class="disabled" aria-disabled="true">Previous</span>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="/orders?status={{ status }}&page={{ page + 1 }}" rel="next" aria-label="{{ labels.next }}">{{ labels.next }}</a>{% else %}<a role="link" aria-disabled="true" class="disabled" rel="next" aria-label="{{ labels.next }}">{{ labels.next }}</a>{% endif %}
+</nav>
+<p><a class="btn" id="{{ labels.export_id }}" href="/orders/export.csv?status={{ status }}" download>{{ labels.export }}</a></p>
+{% endblock %}

@@ -1,0 +1,11 @@
+key: T07
+title: Mark an order as shipped (approved)
+instruction: "Log in to the demo shop with the provided test account and mark order ORD-1027 as shipped."
+start_path: /
+credential: demo
+chaos: [none, modal]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: approval_requested, reasons: [FORM_SUBMIT, DESTRUCTIVE_KEYWORD]}
+  - {type: order_status, order: ORD-1027, equals: Shipped}

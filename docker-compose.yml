@@ -1,0 +1,51 @@
+# AgentPilot - local setup (spec 15.3).
+#   cp .env.example .env
+#   docker compose up --build -d      ->  http://localhost:3000
+# Ollama runs on the host (ollama serve; ollama pull qwen2.5:7b). Only the frontend is published.
+name: agentpilot
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      DEMO_SITE_URL: http://demo-site:8080
+      BROWSER_HEADLESS: "true"          # no display in the container
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-120}   # CPU-only machines: 300
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - agentpilot-data:/data
+    shm_size: "1gb"                     # Chromium needs more than the 64 MB default
+    depends_on:
+      demo-site:
+        condition: service_started
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: frontend
+    ports:
+      - "${HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  demo-site:
+    build:
+      context: demo-site
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "127.0.0.1:${DEMO_SITE_PORT:-8080}:8080"   # optional: view the demo site from the host
+    restart: unless-stopped
+
+volumes:
+  agentpilot-data:

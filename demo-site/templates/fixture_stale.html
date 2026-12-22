@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Re-rendering page{% endblock %}
+{% block content %}
+<h1>Re-rendering page</h1>
+<p>The button below is re-rendered (replaced by an identical one) the first time the pointer reaches it,
+as single-page apps often do. An element reference taken before that is stale.</p>
+<div id="slot"><button class="btn" type="button" id="go">Continue</button></div>
+<p id="out" role="status"></p>
+<script>
+  (function () {
+    var replaced = false;
+    function wire(btn) {
+      btn.addEventListener('mouseover', function () {
+        if (replaced) return;
+        replaced = true;
+        var fresh = document.createElement('button');
+        fresh.className = 'btn'; fresh.type = 'button'; fresh.id = 'go'; fresh.textContent = 'Continue';
+        fresh.addEventListener('click', function () { document.getElementById('out').textContent = 'Continued'; });
+        btn.replaceWith(fresh);
+      });
+    }
+    wire(document.getElementById('go'));
+  })();
+</script>
+{% endblock %}

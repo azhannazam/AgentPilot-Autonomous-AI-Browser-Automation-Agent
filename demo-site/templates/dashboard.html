@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<p>Welcome back. Use the links below to manage the shop.</p>
+<ul>
+  <li><a href="/orders">Orders</a> — {{ counts.Pending }} pending, {{ counts.Shipped }} shipped, {{ counts.Cancelled }} cancelled</li>
+  <li><a href="/customers">Customers</a></li>
+</ul>
+{% endblock %}

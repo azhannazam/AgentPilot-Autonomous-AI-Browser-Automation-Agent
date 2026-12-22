@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPilot report — run {{ r.run.id }}</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; line-height: 1.5; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 1px solid #e5e7eb; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { border: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  th { background: #f9fafb; }
+  .ok { color: #166534; } .bad { color: #991b1b; }
+  code { background: #f3f4f6; padding: 0 .25rem; border-radius: 3px; }
+  .muted { color: #6b7280; }
+</style>
+</head>
+<body>
+<h1>AgentPilot execution report — run {{ r.run.id }}</h1>
+
+<h2>Summary</h2>
+<table>
+  <tr><th>Instruction</th><td>{{ r.run.instruction }}</td></tr>
+  <tr><th>Status</th><td><strong>{{ r.run.status }}</strong>{% if r.failure %} — <code>{{ r.failure.code }}</code>{% endif %}</td></tr>
+  <tr><th>Model</th><td>{{ r.run.model }} (prompt {{ r.run.prompt_version }})</td></tr>
+  <tr><th>Started / finished</th><td>{{ r.run.started_at or "—" }} / {{ r.run.finished_at or "—" }}</td></tr>
+  <tr><th>Duration</th><td>{{ r.run.duration_s if r.run.duration_s is not none else "—" }} s</td></tr>
+  <tr><th>Started by</th><td>{{ r.run.created_by or "—" }}</td></tr>
+</table>
+
+<h2>Outcome</h2>
+<p>{{ r.outcome_summary or "No outcome summary was produced." }}</p>
+{% if r.failure %}<p class="bad"><strong>Failure:</strong> <code>{{ r.failure.code }}</code> — {{ r.failure.message or "" }}</p>{% endif %}
+{% if r.computed_facts %}
+<p><strong>Computed facts</strong> <span class="muted">(calculated by code, not by the model)</span></p>
+<ul>{% for k, v in r.computed_facts.items() %}<li><code>{{ k }}</code>: {{ v }}</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>Plan</h2>
+{% for p in r.plan_versions %}
+<h3>Version {{ p.version }} ({{ p.reason }}{% if p.reason_detail %}: {{ p.reason_detail }}{% endif %})</h3>
+<ol>{% for s in p.steps %}<li>[{{ s.status }}] {{ s.description }} — <em>{{ s.success_criteria }}</em></li>{% endfor %}</ol>
+{% else %}<p>No plan was created.</p>{% endfor %}
+
+<h2>Step-by-step log</h2>
+{% for s in r.steps %}
+<h3>Step {{ s.step_no }}: {{ s.description }} — {{ s.status }}</h3>
+{% if s.actions %}
+<table>
+  <tr><th>#</th><th>Action</th><th>Agent reasoning</th><th>Status</th><th>Verified checks</th><th>ms</th></tr>
+  {% for a in s.actions %}
+  <tr>
+    <td>{{ a.seq }}</td>
+    <td>{{ a.description }}{% if a.attempt > 1 %} (attempt {{ a.attempt }}){% endif %}{% if a.recovery_level %} <code>{{ a.recovery_level }}</code>{% endif %}</td>
+    <td class="muted">{{ a.reasoning or "" }}</td>
+    <td>{{ a.status }}{% if a.error_type %}<br><code>{{ a.error_type }}</code> {{ a.error_message or "" }}{% endif %}</td>
+    <td>{% for c in a.verification %}<span class="{{ 'ok' if c.passed else 'bad' }}">{{ "✔" if c.passed else "✘" }} {{ c.check }}</span><br>{% endfor %}</td>
+    <td>{{ a.duration_ms if a.duration_ms is not none else "" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p>No actions.</p>{% endif %}
+{% endfor %}
+
+<h2>Recoveries</h2>
+<ul>{% for x in r.recoveries %}<li>{% if x.seq %}#{{ x.seq }} {% endif %}{{ x.level }}{% if x.error_type %} after <code>{{ x.error_type }}</code>{% endif %} — {{ "resolved" if x.resolved else "not resolved" }}</li>{% else %}<li>None.</li>{% endfor %}</ul>
+
+<h2>Approvals</h2>
+<ul>{% for ap in r.approvals %}<li>#{{ ap.seq }} {{ ap.description }} — reasons: {{ ap.reasons | join(", ") }} — <strong>{{ ap.status }}</strong>{% if ap.decided_by %} by {{ ap.decided_by }}{% endif %}{% if ap.note %} (“{{ ap.note }}”){% endif %}</li>{% else %}<li>None.</li>{% endfor %}</ul>
+
+<h2>Files produced</h2>
+<ul>{% for f in r.artifacts %}<li><a href="{{ f.download_url }}">{{ f.name }}</a> ({{ f.kind }}{% if f.rows is not none %}, {{ f.rows }} rows{% endif %}, {{ f.size_bytes }} bytes)</li>{% else %}<li>None.</li>{% endfor %}</ul>
+
+<h2>Errors with screenshots</h2>
+{% for e in r.error_screenshots %}
+<figure><img src="{{ e.download_url }}" alt="Screenshot after failed action #{{ e.seq }}" style="max-width:100%;border:1px solid #e5e7eb"><figcaption>Action #{{ e.seq }} — {{ e.name }}</figcaption></figure>
+{% else %}<p>None.</p>{% endfor %}
+
+<h2>Usage and limits</h2>
+<table>
+  <tr><th>Actions</th><th>LLM calls</th><th>Retries</th><th>Replans</th></tr>
+  <tr><td>{{ r.usage.actions }} / {{ r.limits.max_actions_per_run }}</td><td>{{ r.usage.llm_calls }} / {{ r.limits.max_llm_calls_per_run }}</td><td>{{ r.usage.retries }}</td><td>{{ r.usage.replans }} / {{ r.limits.max_replans_per_run }}</td></tr>
+</table>
+
+<h2>Environment</h2>
+<p class="muted">AgentPilot {{ r.environment.app_version }} · model {{ r.environment.model }} · prompt {{ r.environment.prompt_version }}</p>
+</body>
+</html>

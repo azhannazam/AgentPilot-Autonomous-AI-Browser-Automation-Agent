@@ -1,0 +1,99 @@
+# AgentPilot execution report — run {{ r.run.id }}
+
+## Summary
+
+| | |
+|---|---|
+| Instruction | {{ r.run.instruction | replace("|", "\\|") | replace("\n", " ") }} |
+| Status | **{{ r.run.status }}**{% if r.failure %} — `{{ r.failure.code }}`{% endif %} |
+| Model | {{ r.run.model }} (prompt {{ r.run.prompt_version }}) |
+| Started / finished | {{ r.run.started_at or "—" }} / {{ r.run.finished_at or "—" }} |
+| Duration | {{ r.run.duration_s if r.run.duration_s is not none else "—" }} s |
+| Started by | {{ r.run.created_by or "—" }} |
+
+## Outcome
+
+{{ r.outcome_summary or "No outcome summary was produced." }}
+{% if r.failure %}
+
+**Failure:** `{{ r.failure.code }}` — {{ r.failure.message or "" }}
+{% endif %}
+{% if r.computed_facts %}
+
+**Computed facts** (calculated by code, not by the model):
+
+{% for k, v in r.computed_facts.items() %}
+- `{{ k }}`: {{ v }}
+{% endfor %}
+{% endif %}
+
+## Plan
+
+{% for p in r.plan_versions %}
+### Version {{ p.version }} ({{ p.reason }}{% if p.reason_detail %}: {{ p.reason_detail }}{% endif %})
+
+{% for s in p.steps %}
+{{ loop.index }}. [{{ s.status }}] {{ s.description }} — *{{ s.success_criteria }}*
+{% endfor %}
+
+{% else %}
+No plan was created.
+{% endfor %}
+
+## Step-by-step log
+
+{% for s in r.steps %}
+### Step {{ s.step_no }}: {{ s.description }} — {{ s.status }}
+
+{% if s.actions %}
+| # | Action | Status | Checks | ms |
+|---|---|---|---|---|
+{% for a in s.actions %}
+| {{ a.seq }} | {{ a.description | replace("|", "\\|") }}{% if a.attempt > 1 %} (attempt {{ a.attempt }}){% endif %}{% if a.recovery_level %} [{{ a.recovery_level }}]{% endif %} | {{ a.status }}{% if a.error_type %} `{{ a.error_type }}`{% endif %} | {% for c in a.verification %}{{ "✔" if c.passed else "✘" }} {{ c.check }}{% if not loop.last %}, {% endif %}{% endfor %} | {{ a.duration_ms if a.duration_ms is not none else "" }} |
+{% endfor %}
+{% else %}
+No actions.
+{% endif %}
+
+{% endfor %}
+## Recoveries
+
+{% for x in r.recoveries %}
+- {% if x.seq %}#{{ x.seq }} {% endif %}{{ x.level }}{% if x.error_type %} after `{{ x.error_type }}`{% endif %} — {{ "resolved" if x.resolved else "not resolved" }}
+{% else %}
+None.
+{% endfor %}
+
+## Approvals
+
+{% for ap in r.approvals %}
+- #{{ ap.seq }} {{ ap.description }} — reasons: {{ ap.reasons | join(", ") }} — **{{ ap.status }}**{% if ap.decided_by %} by {{ ap.decided_by }}{% endif %}{% if ap.note %} ("{{ ap.note }}"){% endif %}{{ "" }}
+{% else %}
+None.
+{% endfor %}
+
+## Files produced
+
+{% for f in r.artifacts %}
+- {{ f.name }} ({{ f.kind }}{% if f.rows is not none %}, {{ f.rows }} rows{% endif %}, {{ f.size_bytes }} bytes, sha256 `{{ f.sha256[:12] }}…`)
+{% else %}
+None.
+{% endfor %}
+
+## Errors with screenshots
+
+{% for e in r.error_screenshots %}
+- Action #{{ e.seq }}: [{{ e.name }}]({{ e.download_url }})
+{% else %}
+None.
+{% endfor %}
+
+## Usage and limits
+
+| Actions | LLM calls | Retries | Replans |
+|---|---|---|---|
+| {{ r.usage.actions }} / {{ r.limits.max_actions_per_run }} | {{ r.usage.llm_calls }} / {{ r.limits.max_llm_calls_per_run }} | {{ r.usage.retries }} | {{ r.usage.replans }} / {{ r.limits.max_replans_per_run }} |
+
+## Environment
+
+AgentPilot {{ r.environment.app_version }} · model {{ r.environment.model }} · prompt {{ r.environment.prompt_version }}

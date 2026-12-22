@@ -1,0 +1,10 @@
+key: T05
+title: Customers table (all pages) to CSV
+instruction: "Log in to the demo shop with the provided test account and extract the full customers table, from every page, to a CSV file."
+start_path: /
+credential: demo
+chaos: [none, modal]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: csv_matches, table: customers, key: Customer ID}

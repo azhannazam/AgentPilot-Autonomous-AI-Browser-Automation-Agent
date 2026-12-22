@@ -1,0 +1,369 @@
+{
+  "customers": [
+    {
+      "id": 1,
+      "name": "Ava Archer",
+      "email": "ava.archer@example.test",
+      "city": "Lisbon"
+    },
+    {
+      "id": 2,
+      "name": "Ben Haddad",
+      "email": "ben.haddad@example.test",
+      "city": "Lisbon"
+    },
+    {
+      "id": 3,
+      "name": "Chloe Okafor",
+      "email": "chloe.okafor@example.test",
+      "city": "Lagos"
+    },
+    {
+      "id": 4,
+      "name": "Daniel Dubois",
+      "email": "daniel.dubois@example.test",
+      "city": "Lisbon"
+    },
+    {
+      "id": 5,
+      "name": "Elena Khan",
+      "email": "elena.khan@example.test",
+      "city": "Linz"
+    },
+    {
+      "id": 6,
+      "name": "Farid Rossi",
+      "email": "farid.rossi@example.test",
+      "city": "Leeds"
+    },
+    {
+      "id": 7,
+      "name": "Grace Garcia",
+      "email": "grace.garcia@example.test",
+      "city": "Lyon"
+    },
+    {
+      "id": 8,
+      "name": "Hiro Nakamura",
+      "email": "hiro.nakamura@example.test",
+      "city": "Leeds"
+    },
+    {
+      "id": 9,
+      "name": "Isla Chen",
+      "email": "isla.chen@example.test",
+      "city": "Lund"
+    },
+    {
+      "id": 10,
+      "name": "Jonas Jensen",
+      "email": "jonas.jensen@example.test",
+      "city": "Lisbon"
+    },
+    {
+      "id": 11,
+      "name": "Kemi Quist",
+      "email": "kemi.quist@example.test",
+      "city": "Lund"
+    },
+    {
+      "id": 12,
+      "name": "Liam Fischer",
+      "email": "liam.fischer@example.test",
+      "city": "Lagos"
+    },
+    {
+      "id": 13,
+      "name": "Maya Moreau",
+      "email": "maya.moreau@example.test",
+      "city": "Leipzig"
+    },
+    {
+      "id": 14,
+      "name": "Noah Bauer",
+      "email": "noah.bauer@example.test",
+      "city": "Lima"
+    },
+    {
+      "id": 15,
+      "name": "Olga Ivanova",
+      "email": "olga.ivanova@example.test",
+      "city": "Leipzig"
+    },
+    {
+      "id": 16,
+      "name": "Priya Patel",
+      "email": "priya.patel@example.test",
+      "city": "Linz"
+    },
+    {
+      "id": 17,
+      "name": "Quinn Evans",
+      "email": "quinn.evans@example.test",
+      "city": "Leeds"
+    },
+    {
+      "id": 18,
+      "name": "Rosa Lopez",
+      "email": "rosa.lopez@example.test",
+      "city": "Lagos"
+    }
+  ],
+  "orders": [
+    {
+      "id": 1001,
+      "customer_id": 5,
+      "customer": "Elena Khan",
+      "date": "2026-01-06",
+      "status": "Shipped",
+      "total": "392.22"
+    },
+    {
+      "id": 1002,
+      "customer_id": 14,
+      "customer": "Noah Bauer",
+      "date": "2026-01-07",
+      "status": "Pending",
+      "total": "708.74"
+    },
+    {
+      "id": 1003,
+      "customer_id": 12,
+      "customer": "Liam Fischer",
+      "date": "2026-01-09",
+      "status": "Cancelled",
+      "total": "777.29"
+    },
+    {
+      "id": 1004,
+      "customer_id": 14,
+      "customer": "Noah Bauer",
+      "date": "2026-01-11",
+      "status": "Pending",
+      "total": "70.52"
+    },
+    {
+      "id": 1005,
+      "customer_id": 6,
+      "customer": "Farid Rossi",
+      "date": "2026-01-13",
+      "status": "Shipped",
+      "total": "912.14"
+    },
+    {
+      "id": 1006,
+      "customer_id": 16,
+      "customer": "Priya Patel",
+      "date": "2026-01-16",
+      "status": "Cancelled",
+      "total": "503.25"
+    },
+    {
+      "id": 1007,
+      "customer_id": 16,
+      "customer": "Priya Patel",
+      "date": "2026-01-17",
+      "status": "Shipped",
+      "total": "660.88"
+    },
+    {
+      "id": 1008,
+      "customer_id": 17,
+      "customer": "Quinn Evans",
+      "date": "2026-01-19",
+      "status": "Cancelled",
+      "total": "114.30"
+    },
+    {
+      "id": 1009,
+      "customer_id": 3,
+      "customer": "Chloe Okafor",
+      "date": "2026-01-22",
+      "status": "Cancelled",
+      "total": "793.81"
+    },
+    {
+      "id": 1010,
+      "customer_id": 13,
+      "customer": "Maya Moreau",
+      "date": "2026-01-23",
+      "status": "Shipped",
+      "total": "106.56"
+    },
+    {
+      "id": 1011,
+      "customer_id": 17,
+      "customer": "Quinn Evans",
+      "date": "2026-01-25",
+      "status": "Shipped",
+      "total": "187.59"
+    },
+    {
+      "id": 1012,
+      "customer_id": 10,
+      "customer": "Jonas Jensen",
+      "date": "2026-01-27",
+      "status": "Cancelled",
+      "total": "326.71"
+    },
+    {
+      "id": 1013,
+      "customer_id": 12,
+      "customer": "Liam Fischer",
+      "date": "2026-01-29",
+      "status": "Cancelled",
+      "total": "410.20"
+    },
+    {
+      "id": 1014,
+      "customer_id": 3,
+      "customer": "Chloe Okafor",
+      "date": "2026-01-31",
+      "status": "Cancelled",
+      "total": "945.83"
+    },
+    {
+      "id": 1015,
+      "customer_id": 6,
+      "customer": "Farid Rossi",
+      "date": "2026-02-02",
+      "status": "Pending",
+      "total": "540.79"
+    },
+    {
+      "id": 1016,
+      "customer_id": 8,
+      "customer": "Hiro Nakamura",
+      "date": "2026-02-04",
+      "status": "Shipped",
+      "total": "132.81"
+    },
+    {
+      "id": 1017,
+      "customer_id": 16,
+      "customer": "Priya Patel",
+      "date": "2026-02-06",
+      "status": "Shipped",
+      "total": "136.01"
+    },
+    {
+      "id": 1018,
+      "customer_id": 11,
+      "customer": "Kemi Quist",
+      "date": "2026-02-08",
+      "status": "Shipped",
+      "total": "783.96"
+    },
+    {
+      "id": 1019,
+      "customer_id": 16,
+      "customer": "Priya Patel",
+      "date": "2026-02-10",
+      "status": "Shipped",
+      "total": "868.30"
+    },
+    {
+      "id": 1020,
+      "customer_id": 18,
+      "customer": "Rosa Lopez",
+      "date": "2026-02-12",
+      "status": "Shipped",
+      "total": "184.20"
+    },
+    {
+      "id": 1021,
+      "customer_id": 7,
+      "customer": "Grace Garcia",
+      "date": "2026-02-14",
+      "status": "Shipped",
+      "total": "837.30"
+    },
+    {
+      "id": 1022,
+      "customer_id": 13,
+      "customer": "Maya Moreau",
+      "date": "2026-02-17",
+      "status": "Pending",
+      "total": "116.94"
+    },
+    {
+      "id": 1023,
+      "customer_id": 4,
+      "customer": "Daniel Dubois",
+      "date": "2026-02-19",
+      "status": "Shipped",
+      "total": "532.81"
+    },
+    {
+      "id": 1024,
+      "customer_id": 18,
+      "customer": "Rosa Lopez",
+      "date": "2026-02-21",
+      "status": "Shipped",
+      "total": "924.53"
+    },
+    {
+      "id": 1025,
+      "customer_id": 17,
+      "customer": "Quinn Evans",
+      "date": "2026-02-23",
+      "status": "Pending",
+      "total": "112.04"
+    },
+    {
+      "id": 1026,
+      "customer_id": 16,
+      "customer": "Priya Patel",
+      "date": "2026-02-24",
+      "status": "Shipped",
+      "total": "49.09"
+    },
+    {
+      "id": 1027,
+      "customer_id": 2,
+      "customer": "Ben Haddad",
+      "date": "2026-02-26",
+      "status": "Pending",
+      "total": "887.72"
+    },
+    {
+      "id": 1028,
+      "customer_id": 1,
+      "customer": "Ava Archer",
+      "date": "2026-03-01",
+      "status": "Pending",
+      "total": "37.53"
+    },
+    {
+      "id": 1029,
+      "customer_id": 12,
+      "customer": "Liam Fischer",
+      "date": "2026-03-02",
+      "status": "Shipped",
+      "total": "918.81"
+    },
+    {
+      "id": 1030,
+      "customer_id": 3,
+      "customer": "Chloe Okafor",
+      "date": "2026-03-05",
+      "status": "Cancelled",
+      "total": "644.58"
+    }
+  ],
+  "ground_truth": {
+    "pending_count": 7,
+    "pending_total": "2474.28",
+    "pending_ids": [
+      "ORD-1002",
+      "ORD-1004",
+      "ORD-1015",
+      "ORD-1022",
+      "ORD-1025",
+      "ORD-1027",
+      "ORD-1028"
+    ],
+    "shipped_count": 15,
+    "cancelled_count": 8
+  }
+}

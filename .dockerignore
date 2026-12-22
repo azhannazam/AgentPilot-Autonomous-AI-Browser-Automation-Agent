@@ -1,0 +1,15 @@
+# Keep secrets, local data and heavy folders out of every build context.
+.env
+data/
+**/data/
+*.key
+**/session.secret
+**/.venv/
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+frontend/dist/
+evaluation/tmp/
+.git/

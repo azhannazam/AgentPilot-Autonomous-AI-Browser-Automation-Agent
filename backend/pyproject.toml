@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentpilot"
+version = "0.1.0"
+description = "A locally hosted AI agent that plans, executes and monitors browser automation workflows using Playwright."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "fastapi>=0.115,<1.0",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7,<3",
+  "pydantic-settings>=2.3",
+  "sqlalchemy>=2.0.30,<2.1",
+  "alembic>=1.13",
+  "jsonschema>=4.22",
+  "httpx>=0.27",
+  "playwright>=1.45",
+  "argon2-cffi>=23.1",
+  "cryptography>=42",
+  "certifi>=2024.7.4",
+  "itsdangerous>=2.2",
+  "jinja2>=3.1",
+  "python-multipart>=0.0.9",
+  "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+  "pytest-asyncio>=0.23",
+  "pytest-playwright>=0.5",
+  "pytest-cov>=5",
+  "ruff>=0.5",
+  "mypy>=1.10",
+  "types-PyYAML>=6",
+  "websockets>=12",  # WebSocket write-guard test (also installed by uvicorn[standard])
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["prompts/*.md", "templates/*.j2", "agent/*.js"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["../evaluation/tmp"]  # git-ignored scratch (local launchers, run data)
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S"]
+ignore = ["S101", "B008", "S311", "S608"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+known-third-party = ["alembic", "fakes", "seed"]
+
+[tool.ruff.lint.per-file-ignores]
+"../tests/**" = ["S", "E501"]
+"alembic/versions/*" = ["E501"]

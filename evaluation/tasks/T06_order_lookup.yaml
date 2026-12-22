@@ -1,0 +1,10 @@
+key: T06
+title: Status and total of one order
+instruction: "Log in to the demo shop with the provided test account, open order ORD-1013 and report its status and total."
+start_path: /
+credential: demo
+chaos: [none, slow, flaky]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: summary_contains, values: ["{orders[ORD-1013][Status]}", {value: "{orders[ORD-1013][Total]}", near: total}], first_among: statuses, after: ORD-1013}

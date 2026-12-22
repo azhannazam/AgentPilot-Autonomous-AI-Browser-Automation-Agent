@@ -1,0 +1,10 @@
+key: T12
+title: Search a customer and report the email
+instruction: "Log in to the demo shop with the provided test account, search the customers for Olga Ivanova and report the customer's email address."
+start_path: /
+credential: demo
+chaos: [none, slow, rename]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: summary_contains, values: ["{customers_by_name[Olga Ivanova][email]}"], first_among: customer_emails}

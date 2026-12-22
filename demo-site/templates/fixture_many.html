@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Many controls{% endblock %}
+{% block content %}
+<h1>Many controls</h1>
+{% for i in range(n) %}<button type="button" class="btn secondary">Control {{ i + 1 }}</button> {% endfor %}
+{% endblock %}

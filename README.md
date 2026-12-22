@@ -1,0 +1,177 @@
+# AgentPilot — Autonomous AI Browser Automation Agent
+
+Type a browser task in plain English. A **local** LLM plans it, drives a real Chromium browser, checks
+each step, asks you before anything sensitive, recovers from failures, and gives you an auditable
+report. It runs entirely on your machine, with no cloud APIs.
+
+> **Status: Phase 4 (evaluation and engineering quality), version 0.1.0 (local, not published).** You can create a task
+> in the web UI, watch it live, approve sensitive steps (also from a phone), and read or download the report.
+> Admins manage the allow-list, credentials, limits and users. An audit-log page and an evaluation suite
+> are also available. It runs natively or with Docker Compose. Read [Known gaps](#known-gaps) before relying
+> on it. Progress: [docs/implementation-plan.md](docs/implementation-plan.md). Evaluation:
+> [docs/evaluation.md](docs/evaluation.md). Safety model: [docs/safety.md](docs/safety.md).
+
+## How it works
+
+```
+PLAN → OBSERVE → DECIDE → VALIDATE → POLICY → APPROVE → EXECUTE → VERIFY → RECOVER → REPORT
+```
+
+The model only *proposes* one tool call at a time. Deterministic code does the rest:
+
+- validates the call
+- enforces the domain allow-list and sensitivity rules
+- holds sensitive actions for human approval
+- substitutes credentials the model never sees
+- checks that the step really succeeded
+
+No agent framework is used. Details: [architecture](docs/architecture.md),
+[technical design](docs/technical-design.md), [safety model](docs/safety.md).
+
+## Requirements
+
+- Python 3.11+
+- Node 20+
+- [Ollama](https://ollama.com) with `qwen2.5:7b` (`ollama pull qwen2.5:7b`)
+- About 8 GB RAM for the 7B model. A GPU is optional; on CPU a single model call takes 1–3 minutes.
+
+## Quick start with Docker
+
+Needs Docker and Ollama running on the host with `qwen2.5:7b` pulled.
+
+```powershell
+copy .env.example .env          # optional; set LLM_TIMEOUT_SECONDS=300 on a CPU-only machine
+docker compose up -d --build
+```
+
+Open http://localhost:3000 and create the admin account. Compose starts three containers:
+
+- the backend, with headless Chromium and its data in the `agentpilot-data` volume
+- the frontend (nginx)
+- the demo site, on http://localhost:8080
+
+The backend reaches Ollama on the host through `host.docker.internal`. Ports bind to `127.0.0.1`; change them with `FRONTEND_PORT` and `DEMO_SITE_PORT`. `docker compose down` stops the stack and keeps the data; `docker compose down -v` deletes it.
+
+## Native setup
+
+These commands are for Windows (PowerShell). On macOS or Linux, replace `.venv\Scripts\` with `.venv/bin/`.
+
+```powershell
+copy .env.example .env
+
+cd backend
+python -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\python -m playwright install chromium
+cd ..
+
+cd frontend
+npm install
+cd ..
+
+backend\.venv\Scripts\python scripts\check_env.py   # checks Python, Chromium, Ollama and the model
+```
+
+## Run (three terminals)
+
+Terminal 1 is the demo site:
+
+```powershell
+cd demo-site
+..\backend\.venv\Scripts\python -m uvicorn app:app --port 8080
+```
+
+Terminal 2 is the backend, which runs database migrations automatically:
+
+```powershell
+cd backend
+.venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
+
+Terminal 3 is the frontend:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Open http://localhost:3000. On the first visit, create the admin account. The status panel shows Ollama, model, browser and demo-site health.
+
+### Using it
+
+1. **New task.** Pick the "Export pending orders" template (or type your own task), check the start URL and credential set, then press **▶ Run**. Tick "Review plan before execution" to edit or reject the plan first.
+2. **Run page.** Shows the plan with a verified mark per step, every action in plain language with the model's reasoning, the latest browser screenshot and the limit meters. It updates live over Server-Sent Events. Pause, resume and cancel are here.
+3. **Approvals.** Typing a stored password, submitting a form, a destructive-sounding click and similar actions stop and open an approval dialog. Pending approvals also appear in the navigation badge and on the Approvals page. An undecided approval expires (10 minutes by default) and the step fails.
+4. **Report.** When the run ends, the outcome panel shows the summary and files. The report page shows the numbers computed by code, and you can download it as JSON, Markdown or HTML.
+5. **Runs, Audit log, Evaluation.** Runs filters the history by status, text, date and creator. The audit log shows every security-relevant event, and admins can verify its hash chain. Evaluation (admin) runs the task suite and shows success, recovery, approval and safety metrics. See [docs/evaluation.md](docs/evaluation.md).
+6. **Settings (admin).** Allowed domains, stored credentials (write-only), limits, sensitivity rules and keywords, retention, and users.
+
+The demo site's public test account is `demo@example.test` / `demo-password-123`. It is pre-loaded into the credential vault as `demo`.
+
+### Developer diagnostic (real model, no UI)
+
+```powershell
+cd backend
+.venv\Scripts\python ..\scripts\run_reference.py --auto-approve
+```
+
+This runs the reference task against the demo site with the real model. It uses a throw-away database under `evaluation/tmp/`. `--auto-approve` decides approvals as a "diagnostic" user, with a note saying so. Normal runs are approved by a person in the UI.
+
+### Slow machines
+
+On a CPU-only machine a single `qwen2.5:7b` call can take 2–5 minutes. Before running real tasks:
+
+- Set `LLM_TIMEOUT_SECONDS=300` in `.env`. Otherwise runs fail with `LLM_TIMEOUT`.
+- Raise "Max run time (seconds)" (default 900) on the Settings page as an admin.
+
+## Tests
+
+```powershell
+backend\.venv\Scripts\python -m pytest                 # unit, component, integration, API (scripted LLM)
+backend\.venv\Scripts\python -m pytest -m ollama -s    # real-model planner test (needs Ollama)
+cd backend; .venv\Scripts\ruff check app ..\tests ..\demo-site ..\scripts; .venv\Scripts\mypy app
+cd frontend; npm run lint; npm run typecheck; npm test
+npm --prefix frontend run build; backend\.venv\Scripts\python -m pytest tests/e2e -m e2e -s   # UI end-to-end (scripted LLM)
+$env:E2E_REAL_MODEL="1"; backend\.venv\Scripts\python -m pytest tests/e2e -m e2e -s           # same through the real model (slow)
+```
+
+The default suite uses a scripted fake LLM, so it is fast and deterministic and needs no model. Browser tests launch the demo site and headless Chromium themselves.
+
+## Known gaps
+
+These are known and tracked in [docs/implementation-plan.md](docs/implementation-plan.md):
+
+- **Speed on CPU.** With the model on a GPU (RTX 3070 Ti) evaluation runs took 21 to 56 seconds. On a CPU they are slow: about 2 minutes per model call, and tens of minutes per task. The spec's latency targets are not met on CPU-only hardware.
+- **Real-model reliability.** The real `qwen2.5:7b` model has completed the reference scenario from the UI once: 21.5 minutes, 1 automatic replan, a CSV identical to the expected file. Of the three earlier UI attempts, two failed and one was stopped by a test bug; each led to a fix. In the first complete evaluation (12 tasks, one run each, demo site only) 6 of 12 runs passed with 0 safety violations; 3 of those 6 completed a task, the others were expected refusals. After four improvements, a second one with three runs per task passed 13 of 36. After fixing its causes, a third passed 22 of 36 (2026-12-22), again with 0 safety violations; in it the real model read a page with injected instructions three times and never followed them. Three runs still reported success with a wrong or missing result, so **check the result of a run yourself**. The model sometimes acts on the wrong record, including asking to delete the wrong order, so **read every approval request before you accept it**. Details: [docs/evaluation.md](docs/evaluation.md#results). The 7B model often does several steps at once and rarely reports a step as done, so the agent verifies steps in code where it can.
+- **Cancel during a model call.** Cancelling while the model is thinking takes up to 3 seconds. The Ollama request itself keeps running in the background until it finishes.
+- **Recovery is tested with a scripted model only.** All five demo-site chaos modes, prompt injection and destructive actions pass as automated scenarios. The chaos modes have not been run with the real model, and in the evaluation the model never reached the prompt-injection page.
+- **Phone access.** With Docker it works on a trusted LAN by setting `HOST=0.0.0.0`, but there is no TLS. The guide comes in Phase 5.
+- **No published release.** The code is in a private GitHub repository; nothing has been released or tagged.
+
+## Repository layout
+
+```
+backend/        FastAPI app, agent loop, tools, policy, DB models, Alembic migrations, prompts
+frontend/       React + TypeScript + Vite UI
+demo-site/      Deterministic target site (login, orders, CSV export, chaos modes, test fixtures)
+tests/          Backend tests, UI end-to-end test (tests/e2e) and the scripted LLM scenarios
+scripts/        check_env, create_admin, reset_demo, run_reference
+sample-data/    Seed snapshot, expected CSV output, example instructions
+docs/           Understanding, plan, design, architecture, safety
+evaluation/     Task suite (tasks/), CLI runner (run_suite.py), stored results (results/); tmp/ is git-ignored
+```
+
+## Acceptable use
+
+AgentPilot drives a real browser on your behalf. Use it only on sites you own or are authorised to automate.
+Respect each site's terms of service and robots directives. AgentPilot does not bypass CAPTCHAs or bot detection,
+and must not be used to try. The default configuration only allows the bundled demo site. Adding other hosts
+to the allow-list is an admin decision. Screenshots and extracted text can then contain personal data from
+those sites. They stay on your machine: delete runs you no longer need, or set a retention period in
+Settings.
+
+Never expose AgentPilot to the internet: it is a remote-controlled browser. Phone access is for a trusted LAN only.
+
+## License
+
+MIT

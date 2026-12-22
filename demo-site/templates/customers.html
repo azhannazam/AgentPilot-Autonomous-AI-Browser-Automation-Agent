@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<h1>Customers</h1>
+<form method="get" action="/customers" role="search" aria-label="Search customers">
+  <label for="customer-search">Search customers</label>
+  <input id="customer-search" name="q" type="search" value="{{ q }}">
+  <button class="btn secondary" type="submit">Search</button>
+</form>
+<p role="status">Showing {{ customers|length }} of {{ total }} customers</p>
+<table aria-label="Customers">
+  <thead><tr><th>Customer ID</th><th>Name</th><th>Email</th><th>City</th><th>Order total</th></tr></thead>
+  <tbody>
+  {% for c in customers %}
+    <tr><td>C-{{ '%03d' % c.id }}</td><td>{{ c.name }}</td><td>{{ c.email }}</td><td>{{ c.city }}</td><td>{{ '%.2f' % totals.get(c.id, 0) }}</td></tr>
+  {% else %}
+    <tr><td colspan="5">No customers found.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<nav class="pager" aria-label="Pagination">
+  {% if page > 1 %}<a href="/customers?q={{ q }}&page={{ page - 1 }}" rel="prev" aria-label="Previous page">Previous</a>{% else %}<span class="disabled" aria-disabled="true">Previous</span>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="/customers?q={{ q }}&page={{ page + 1 }}" rel="next" aria-label="{{ labels.next }}">{{ labels.next }}</a>{% else %}<a role="link" aria-disabled="true" class="disabled" rel="next" aria-label="{{ labels.next }}">{{ labels.next }}</a>{% endif %}
+</nav>
+{% endblock %}

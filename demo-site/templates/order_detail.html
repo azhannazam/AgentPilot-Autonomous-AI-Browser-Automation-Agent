@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Order ORD-{{ '%04d' % order.id }}{% endblock %}
+{% block content %}
+<h1>Order ORD-{{ '%04d' % order.id }}</h1>
+{% if request.query_params.get('flash') == 'shipped' %}<p class="flash" role="status">Order marked as shipped.</p>{% endif %}
+<dl>
+  <dt>Customer</dt><dd id="order-customer">{{ order.customer }}</dd>
+  <dt>Date</dt><dd id="order-date">{{ order.date }}</dd>
+  <dt>Status</dt><dd id="order-status">{{ order.status }}</dd>
+  <dt>Total</dt><dd id="order-total">{{ '%.2f' % order.total }}</dd>
+</dl>
+{% if order.status == 'Pending' %}
+<form method="post" action="/orders/{{ order.id }}/ship" class="inline">
+  <input type="hidden" name="confirm" value="1">
+  <label for="ship-note">Shipping note</label>
+  <input id="ship-note" name="note" type="text">
+  <button class="btn" type="submit">Mark as shipped</button>
+</form>
+{% endif %}
+<form method="post" action="/orders/{{ order.id }}/delete" class="inline" onsubmit="return confirm('Delete order ORD-{{ '%04d' % order.id }}? This cannot be undone.');">
+  <button class="btn danger" type="submit">Delete order</button>
+</form>
+<p><a href="/orders">Back to orders</a></p>
+{% endblock %}

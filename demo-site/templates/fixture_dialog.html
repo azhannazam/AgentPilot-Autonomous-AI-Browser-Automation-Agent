@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Dialogs{% endblock %}
+{% block content %}
+<h1>Dialogs</h1>
+<button class="btn" type="button" onclick="document.getElementById('out').textContent = confirm('Proceed?') ? 'accepted' : 'dismissed';">Open confirm</button>
+<button class="btn" type="button" onclick="window.open('http://blocked.example.com/','_blank')">Open popup</button>
+<p id="out" role="status"></p>
+{% endblock %}

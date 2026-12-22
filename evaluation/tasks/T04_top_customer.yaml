@@ -1,0 +1,10 @@
+key: T04
+title: Customer with the highest order total
+instruction: "Log in to the demo shop with the provided test account and find the customer with the highest order total. Report the customer's name and order total."
+start_path: /
+credential: demo
+chaos: [none, modal]
+approvals: approve
+checks:
+  - {type: status, in: [SUCCEEDED]}
+  - {type: summary_contains, values: ["{top_customer[name]}", "{top_customer[order_total]}"], first_among: customer_names, anchor: [highest, top, largest, biggest]}

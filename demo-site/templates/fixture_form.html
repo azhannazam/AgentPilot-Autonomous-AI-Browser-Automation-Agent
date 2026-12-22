@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Form controls{% endblock %}
+{% block content %}
+<h1>Form controls</h1>
+<p id="intro">This page exercises checkboxes, radio buttons, keys, scrolling and text extraction.</p>
+<form method="post" action="/fixtures/form" aria-label="Preferences">
+  <label><input type="checkbox" name="newsletter" id="newsletter"> Subscribe to the newsletter</label>
+  <label><input type="checkbox" name="purge" id="purge"> Delete my saved searches</label>
+  <fieldset><legend>Delivery speed</legend>
+    <label><input type="radio" name="speed" value="standard" checked> Standard</label>
+    <label><input type="radio" name="speed" value="express"> Express</label>
+  </fieldset>
+  <label for="note">Note</label>
+  <input id="note" name="note" type="text">
+  <p><button class="btn" type="submit">Save preferences</button>
+     <button class="btn secondary" type="button" id="noop">Preview</button></p>
+</form>
+{% if saved %}<p class="flash" role="status">Saved: {{ saved }}</p>{% endif %}
+<div style="height: 2400px"></div>
+<p id="bottom">End of the form page.</p>
+{% endblock %}

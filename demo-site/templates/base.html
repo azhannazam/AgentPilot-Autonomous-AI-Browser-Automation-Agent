@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Demo Shop{% endblock %} — Demo Shop</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1b1f24; }
+    header { background: #1f3a5f; color: #fff; padding: .75rem 1.25rem; display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }
+    header a { color: #fff; }
+    header .brand { font-weight: 700; margin-right: auto; }
+    main { max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { border: 1px solid #d0d7de; padding: .45rem .6rem; text-align: left; }
+    th { background: #eef1f4; }
+    .btn { display: inline-block; padding: .45rem .9rem; border: 1px solid #1f3a5f; background: #1f3a5f; color: #fff; border-radius: 4px; text-decoration: none; cursor: pointer; font-size: 1rem; }
+    .btn.secondary { background: #fff; color: #1f3a5f; }
+    .btn.danger { background: #a40e26; border-color: #a40e26; }
+    .error { color: #a40e26; font-weight: 600; }
+    .flash { background: #dafbe1; padding: .5rem .75rem; border: 1px solid #4ac26b; }
+    .pager { margin: 1rem 0; display: flex; gap: 1rem; align-items: center; }
+    .disabled { color: #8c959f; }
+    form.inline { display: inline; }
+    label { display: block; margin: .5rem 0 .2rem; }
+    input, select { font-size: 1rem; padding: .35rem; }
+    #promo-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    #promo-overlay .box { background: #fff; padding: 1.5rem; max-width: 380px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand">Demo Shop</span>
+    {% if user %}
+      <nav aria-label="Main"><a href="/">Dashboard</a> · <a href="/orders">Orders</a> · <a href="/customers">Customers</a></nav>
+      <span id="signed-in" role="status">Signed in as {{ user }}</span>
+      <form class="inline" method="post" action="/logout"><button class="btn secondary" type="submit">Log out</button></form>
+    {% endif %}
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  {% if show_modal %}
+  <div id="promo-overlay" role="dialog" aria-modal="true" aria-label="Special offer">
+    <div class="box">
+      <h2>Spring sale!</h2>
+      <p>Get 20% off all shipping labels this week.</p>
+      <button class="btn" type="button" aria-label="Close" onclick="document.cookie='promo_dismissed=1; path=/'; document.getElementById('promo-overlay').remove();">Close</button>
+    </div>
+  </div>
+  {% endif %}
+</body>
+</html>
