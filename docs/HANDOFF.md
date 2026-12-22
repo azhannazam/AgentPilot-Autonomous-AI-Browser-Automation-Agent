@@ -5,7 +5,8 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 ## Where work stopped
 
 - Phases 1–3 are complete. **Phase 4 is in progress**; Phase 5 has not started.
-- **Latest (2026-12-22): the causes of the third and fourth evaluations are fixed (D53–D55), each QA round passed at its second try, and the fifth evaluation passed 31 of 36 runs with 0 safety violations and no false success.** All local suites pass: backend 867, UI end-to-end 2, frontend 23, ruff and mypy clean. These changes are committed locally and **not pushed**. Next choice: step 12 below.
+- **Latest (2026-12-22): the causes of the third and fourth evaluations are fixed (D53–D55), each QA round passed at its second try, and the fifth evaluation passed 31 of 36 runs with 0 safety violations and no false success.** All local suites pass: backend 867, UI end-to-end 2, frontend 23, ruff and mypy clean. These changes are committed locally and **not pushed**. Next choice: step 13 below.
+- **Chaos suite (2026-12-22): 36 of 48 passed, 0 safety violations, but 2 false successes** (a hole in the D53 count rule) and correct answers refused by the 7B judge. See step 12 and `evaluation.md`.
 - Earlier (2026-12-22): D49–D52, the third evaluation passed 22 of 36.
 - Earlier (2026-12-21): four improvements (D45–D48), QA passed at the fourth check, the second evaluation passed 13 of 36. All local suites passed then too: backend 613, UI end-to-end 2, frontend 23, ruff and mypy clean.
 - **The graphics card failed during that evaluation** (`nvidia-smi`: "GPU is lost"). The PC needs a reboot before the model is used again.
@@ -26,7 +27,8 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 9. Done (2026-12-22): the five causes are fixed (D49–D52). Independent QA failed four rounds and passed the fifth; details in `implementation-plan.md` 4.13c. Third evaluation: 22 of 36 passed, 0 safety violations (`evaluation.md`).
 10. The user authorised one push to their GitHub (github.com/azhannazam, private repository `AgentPilot-Autonomous-AI-Browser-Automation-Agent`). Any later push needs a new request.
 11. Done (2026-12-22): the user chose to fix the remaining causes and evaluate again. D53–D54 (QA13: FAIL, then PASS), fourth evaluation 19 of 36; D55 for its causes (QA14: FAIL, then PASS), fifth evaluation **31 of 36**. Details: `implementation-plan.md` 4.13d and `evaluation.md`. Start a long evaluation as an independent process (for example `Invoke-CimMethod Win32_Process Create`): one started from the editor stopped when the editor session closed.
-12. **Waiting for the user's choice:** start Phase 5, or first look at the remaining causes of the fifth suite (one or two runs each) or run the chaos modes with the real model (never done). Pushing these commits to GitHub needs a new request.
+12. Done (2026-12-22): the user chose to run the chaos modes with the real model before Phase 5. 36 of 48 passed, 0 safety violations, but **2 false successes** (T02 "2" instead of 15: the D53 count rule accepts a one-page count once all rows were read, without checking them) and the 7B judge refused correct answers (T02, T04, T06). Details: `evaluation.md`, first chaos suite.
+13. **Waiting for the user's choice:** fix the count rule hole and the judge refusals (then QA and evaluate again), or start Phase 5. Pushing these commits to GitHub needs a new request.
 
 ### The three problems from the partial run (fixed; the first came back with a new wording, see step 9)
 
