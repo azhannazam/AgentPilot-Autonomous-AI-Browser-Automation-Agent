@@ -14,7 +14,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **Latest (2026-12-22):** the causes of the third and fourth evaluations are fixed (D53–D55, item 4.13d), each round passed independent QA at its second try, and the fifth evaluation passed **31 of 36** with 0 safety violations and no false success.
 - **Chaos suite (2026-12-22):** the chaos modes with the real model: 36 of 48 passed, 0 safety violations. **Two T02 runs reported a wrong count as success**: the D53 count rule refuses a count from one page, but accepts the same count once all rows were read, without checking it against them. The 7B judge also refused correct answers (T02, T04, T06). Not fixed yet.
 - **After D56 (2026-12-22):** QA15 passed at round 13. Sixth suite 25 of 36 with no false success; second chaos suite 33 of 48 with **8 false successes** from the older export and summary checks (item 4.13e).
-- **Next action:** the user decides whether to fix the count rule hole and the judge refusals (then QA and evaluate again) or start Phase 5.
+- **After D57 (2026-12-23):** export and summary checks look at the rows (item 4.13f); QA16 left findings outside the demo data as documented limits by the user's decision.
+- **Next action:** seventh complete suite and third chaos suite with D57, then the user decides on Phase 5.
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -238,7 +239,13 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Round 13: **PASS**. Minor findings left as known limits: rare capitalised notices next to real values ("Under Review"), digits from other parts of a page counted as values, and correct pages refused (an alert holding "admin", breadcrumb separators, pages without a `<main>`); these go to the judge.
   - Tests: backend 1,499 passed (unit file 833, integration file 47), ruff, mypy, vitest 23, UI end-to-end 2.
   - Sixth complete suite: **25 of 36 passed**, 0 safety violations, no wrong answer reported as success. Second chaos suite: **33 of 48 passed**, 0 safety violations, but **8 false successes** (7 T01 runs, 1 T02 run) through the older export and summary checks, which accept any file or summary (`evaluation.md`). T06 under chaos: 6 of 6 (was 1 of 6).
-  - Open: the export and summary checks must look at the rows (the task's named value, the whole list), and the run's answer must not override a verified step. Waiting for the user's choice.
+  - Open: the export and summary checks must look at the rows (the task's named value, the whole list), and the run's answer must not override a verified step. Done in 4.13f.
+- [~] 4.13f Export and summary checks that look at the rows (D57, 2026-12-23): an export step is done only when the latest file holds the rows the task asks for (the whole list, every row with the value the task names), a summary step only when a summary is of such rows; the run's answer is the latest fitting summary plus verified answers it lacks; files that do not fit are listed apart; where code cannot tell which rows are asked, nothing is accepted (a failure, never a false success). Downloaded CSV files are read whatever their separator, encoding or quoting, with a backstop that finds a status value in any cell. Independent QA16:
+  - Rounds 1–8: **FAIL** on task wordings that changed which rows are asked (a count in the task, leave-out words, signs such as "!=", "all orders … and summarise the pending ones", file steps in other words). The rule was turned round: a value is a filter only when every word of the task is known and every part of the task that names rows names the value.
+  - Rounds 9–14: **FAIL** on CSV shapes and status labels that hid the Status column (semicolons, padded titles, UTF-16, Excel text cells, whole-line quoting, "Pending payment", "Cancelled."), each fixed with tests.
+  - Round 15: **FAIL** on status cells that hold text differing in every row ("Pending since 2026-01-07"). The user decided (2026-12-23) that findings outside the demo site's data are documented limits (`safety.md`); everything that touches the demo site and the suite's tasks passed (must-pass T01–T05, T07, T11; no suite task refused on the demo tables; replay of the recorded runs refuses every recorded false success and keeps every correct file).
+  - Known costs (documented): correct work refused in unclear wordings ("Export the pending orders. Do not change anything on the site.", "read all orders and tell me how many are Shipped"), and on sites whose status cells hold more than the task's word. Judge-dependent: a report step quoting a refused summary; a wrong filter step the judge accepts.
+  - Tests: backend 1,732 passed, ruff, mypy, vitest 23, UI end-to-end 2.
 - [x] 4.14 Phase 4 independent QA: **PASS at the sixth check** (2026-12-13). The first five were FAIL; each finding was fixed and has a regression test where practical:
   - First: redirect hops escaped containment (H1, M1: egress proxy, D22), data-changing forms passed as sign-ins (H2: D21), audit chain race (M2), safety metric blind spots (M3: D30), weak answer checks (M4: D29)
   - Second: H2 again, WebSocket and WebRTC bypasses (N1, N2), answer checks too strict (N3), stalls on keep-alive servers (N4)
@@ -364,7 +371,7 @@ One run of the unit and API part showed two extra warnings from an existing eval
 
 ## Decisions log
 
-See `technical-design.md` § 7 for deviations D1–D52. Session-level decisions:
+See `technical-design.md` § 7 for deviations D1–D57. Session-level decisions:
 
 - No git remote, push, PR or release unless the user explicitly asks.
 - Sync SQLAlchemy, with a busy-retry wrapper.

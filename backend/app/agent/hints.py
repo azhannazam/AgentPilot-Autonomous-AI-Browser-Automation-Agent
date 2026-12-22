@@ -785,3 +785,216 @@ def is_answer(step: str, answer: str, instruction: str) -> bool:
     if REPORT_RE.search(step):
         return True
     return FIND_RE.search(step) is not None and any("@" in v or v[0].isdigit() for v in new_values(answer, instruction))
+
+
+# ---------------------------------------------------------------------------------------------- D57: what a file holds
+COUNT_ASKED_RE = _COUNT_ASKED_RE
+# Words that may leave a value out ("not", "don't include", "exclude", "skip", "leave out", "other than", "but"). The
+# code does not try to understand them (QA16 found one wording after another): near such a word a value is unclear.
+_LEAVE_OUT = (r"(?:not|no|never|none|\w*n't|nor|neither|except\w*|excl\w*|without|besides|other|apart|non|omit\w*|"
+              r"ignor\w*|skip\w*|leav\w*|left|drop\w*|remov\w*|minus|aside|instead|rather|but|filter\w*\s+out|avoid\w*|"
+              r"save\s+for)")
+# Words that name rows of a list: a part of a task with one of them and without the value asks for other rows.
+_ROW_NOUN = r"\b(?:orders?|customers?|rows?|records?|entry|entries|items?|tables?|list|data|everything|results?)\b"
+# A step that makes a file, in any words (QA16 round 8: "extract every page to a spreadsheet file").
+_FILE_STEP = (r"\b(?:export\w*|download\w*|sav\w*|csv|files?|spreadsheets?|excel|xlsx|write|writing|create|creating|"
+              r"produce|producing|make|making|extract\w*|colect\w*|gather\w*)\b")
+# The words of a task to read, export or summarise a list that hold no condition on its rows (D57 after QA16 round 5).
+# Not "include", "also", "too", "only if", "out", "but": they may change which rows are asked for.
+_FILE_TASK_WORDS = frozenset("""
+    find all every each list export exporting exported csv file files spreadsheet generate generating create make
+    produce write summary summarise summarize summarising summarizing summarised summarized overview them it its they
+    their these those this save saving download downloading as for full whole complete entire table tables page pages
+    extract extracting read reading collect gather fetch retrieve order orders customer customers then by filter
+    filtered filtering only just showing shown can you could would i want need like be at notice total totals
+    """.split())
+
+
+def _spelt(text: str) -> str:
+    """Lower case with doubled letters single ("canceled" and "Cancelled" are one value) and straight quotes."""
+    return re.sub(r"([a-z])\1", r"\1", text.lower().replace("\u2019", "'").replace("\u2018", "'"))
+
+
+def task_filter(text: str, datasets: Iterable[list[dict[str, str]]]) -> tuple[dict[str, set[str]], dict[str, str]]:
+    """What rows a text asks for, as far as code can tell (D57): the values of a table it names ("find all pending
+    orders" -> {"Status": {"pending"}}), and the columns where that is unclear -> why. A value is a cell value without
+    digits that names two or more rows of the data read, not a sign-in, site or question word ("Open", "Log in").
+    Unclear: two or more values of one column ("pending and shipped", "not shipped or cancelled"), or one in a
+    sentence with a word that may leave rows out ("don't include cancelled", "excluding every order with the status
+    cancelled", "cancelled orders shouldn't be included")."""
+    seen: Counter[tuple[str, str]] = Counter()
+    for rows in datasets:
+        for row in rows:
+            for column, value in row.items():
+                seen[(str(column), str(value).strip().lower())] += 1
+    spelt = _spelt(text)
+    named: dict[str, set[str]] = {}
+    for (column, value), n in seen.items():
+        if n >= 2 and value and not re.search(r"\d", value) and len(value.split()) <= 3 and \
+                value not in _SETUP_WORDS | _PLAIN_WORDS and _named(_spelt(value), spelt):
+            named.setdefault(column, set()).add(value)
+    wanted: dict[str, set[str]] = {}
+    unclear: dict[str, str] = {}
+    if not named:
+        return wanted, unclear
+    # Turned round after QA16 round 5 ("dont need", "disregarding", "excl.", "w/o", a "Do not include:" line): a list
+    # of words that leave rows out is never complete. A value is clear only when every word of the whole task is a
+    # known word, a word of a column name, or a word of the data read; any other word makes the value unclear.
+    known = {_spelt(w) for w in _SETUP_WORDS | _PLAIN_WORDS | _FILE_TASK_WORDS}
+    for (column, value), _n in seen.items():
+        for w in re.findall(r"[a-z]+", f"{column} {value}".lower()):
+            if not re.fullmatch(_LEAVE_OUT, w):
+                known.add(_spelt(w))
+    text_words = re.sub(r"https?://\S+|\{demo\}\S*", " ", spelt)
+    strange = sorted({w for w in re.findall(r"[a-z0-9]+(?:'[a-z]+)?", text_words)
+                      if w not in known and not (w.endswith("s") and w[:-1] in known)
+                      and not (re.search(r"(?:s|x|z|ch|sh)es$", w) and w[:-2] in known)})  # not "ones" = "on"
+    phrase = re.search(rf"\b{_LEAVE_OUT}\b", text_words)  # known words that leave rows out together: "save for"
+    if phrase and phrase.group(0) not in strange:
+        strange = sorted([*strange, phrase.group(0)])
+    # A sign may leave rows out too: "status != cancelled", "-cancelled", "(!cancelled)", "<>", "≠" (QA16 round 6).
+    # Only letters, digits, spaces and plain punctuation; a hyphen only inside a word ("ORD-1013").
+    sign = re.search(r"[^a-z0-9\s.,;:?'\"()-]|(?<![a-z0-9])-|-(?![a-z0-9])", text_words)
+    if sign:
+        strange = sorted([*strange, sign.group(0)])
+    # Every part of the task that names rows must name the value: in "export all orders to a CSV file and summarise
+    # the pending orders" the file is of all orders, and refusing it must not steer the model to the pending ones.
+    # QA16 round 7: also "with", "for" ("export all orders to a CSV file with a summary of the pending orders").
+    parts = [p for p in re.split(r"[,;.!?\n]+|\b(?:and|then|also|with|for|plus|while)\b", text_words) if p.strip()]
+    # A part that only goes somewhere ("open the orders", "go to the orders page") names a place, not rows; but
+    # "them" or "it" after it means those rows ("open all orders, export them and summarise the pending orders").
+    # "All", "every", "whole" ... not right before the value ask for all rows ("export all to CSV", "every order"),
+    # and a file step that names neither the value nor rows that name it is of other rows ("download the CSV").
+    for values in named.values():
+        val = "|".join(re.escape(_spelt(v)) for v in values)
+        loose: list[str] = []
+        rows_have_value: bool | None = None
+        for p in parts:
+            has_value = any(_named(_spelt(v), p) for v in values)
+            pronoun = re.search(r"\b(?:them|it|they|those|these|its|their)\b", p)
+            # "every page" only in a part that names the value ("all pending orders from every page", QA16 round 8)
+            after = rf"(?!\W+(?:the\W+)?(?:{val}|pages?)\b)" if has_value else ""
+            if re.search(rf"\b(?:al|every|each|whole|ful|entire|complete)\b{after}", p):
+                loose.append(p.strip())
+            elif has_value:
+                rows_have_value = True
+            elif re.search(_ROW_NOUN, p):
+                if re.match(r"\s*(?:open|opening|go|navigate|visit|log|sign|click)\b", p):
+                    rows_have_value = False
+                elif not (pronoun and rows_have_value):  # "with their order number"
+                    loose.append(p.strip())
+            elif pronoun and rows_have_value is False:
+                loose.append(p.strip())
+            elif rows_have_value is not True and re.search(_FILE_STEP, p):
+                loose.append(p.strip())
+        if loose:
+            strange = sorted([*strange, f'"{loose[0]}"'])
+    for column, values in named.items():
+        if len(values) > 1 or strange:
+            unclear[column] = (f"the task names {' and '.join(sorted(values))} for {column}"
+                               + (f" with words code does not understand ({', '.join(strange[:4])})" if strange
+                                  else "")
+                               + ", so code cannot tell which rows it asks for")
+        else:
+            wanted[column] = values
+    return wanted, unclear
+
+
+def states_count(summary: str, n: int, values: Set[str]) -> bool:
+    """Does a summary state `n` as the count of a value, next to it ("15 orders with the status Shipped", "Shipped:
+    15")? Not a 15 anywhere else in it ("30 shipped orders, the cheapest at 15", QA16)."""
+    text = _spelt(summary)
+    for value in values:
+        v = re.escape(_spelt(value))
+        if re.search(rf"(?<![\d.,]){n}(?![\d.,]*\d)(?:\W+(?:[a-z]+|of\W+(?:the\W+)?\d+)){{0,5}}?\W+{v}(?!\w)|"
+                     rf"(?<!\w){v}\W*(?::|=|-|\(|\bcount\b|\btotal\b)?\W*{n}(?![\d.,]*\d)|"
+                     rf"(?<!\w){v}(?:\W+[a-z]+){{1,2}}\W*[:=]\W*{n}(?![\d.,]*\d)", text):  # "Shipped orders: 15"
+            return True
+    return False
+
+
+def task_values(text: str, datasets: Iterable[list[dict[str, str]]]) -> dict[str, set[str]]:
+    """The values a text clearly asks for (see task_filter)."""
+    return task_filter(text, datasets)[0]
+
+
+def column_values(datasets: Iterable[list[dict[str, str]]]) -> dict[str, set[str]]:
+    """Every value each column holds in the tables read, as `_spelt` writes them."""
+    known: dict[str, set[str]] = {}
+    for rows in datasets:
+        for row in rows:
+            for column, value in row.items():
+                if str(value).strip():
+                    known.setdefault(str(column), set()).add(_spelt(str(value).strip()))
+    return known
+
+
+def unread_value(text: str, rows: list[dict[str, str]], downloaded: bool = False) -> str | None:
+    """Why a table cannot be judged, or None (D57 after QA16 rounds 12-14): a word of the task that is no sign-in,
+    question or file word ("pending") is inside two or more cells, but fewer than two cells are just that word. Then
+    the code cannot read the column that holds it and cannot tell whether the table holds only the rows asked.
+    A downloaded file read as one column may be misread as a whole (every line quoted as one cell), so all its cells
+    count. Otherwise only a column whose values repeat counts ("Pending payment", "● Pending",
+    "Cancelled."), never one whose every value differs (names, e-mails): any wording of the task then works, and a
+    name it looks up ("Olga Ivanova", T12) is no filter. Words of a record number ("ORD" of "ORD-1013") are none."""
+    plain = {_spelt(w) for w in _SETUP_WORDS | _PLAIN_WORDS | _FILE_TASK_WORDS}
+    spelt = _spelt(re.sub(r"https?://\S+|\{demo\}\S*", " ", text))
+    words = {w for token in re.findall(r"[a-z0-9@_]+(?:['-][a-z0-9@_]+)*", spelt)
+             if not re.search(r"[\d@_]", token) for w in re.findall(r"[a-z]+", token)}
+    columns = {c for row in rows for c in row}
+    if downloaded and len(columns) < 2:  # a file read as one column: misread as a whole
+        groups = [[_spelt(str(v)).strip() for row in rows for v in row.values()]]
+    else:
+        groups = [[_spelt(str(row.get(c, ""))).strip() for row in rows] for c in sorted(columns)]
+        groups = [g for g in groups if len(set(g)) < len(g)]  # values repeat: a status, not a name
+    for word in sorted(words - plain):
+        if len(word) < 3:
+            continue
+        pattern = re.compile(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])")
+        for cells in groups:
+            if sum(1 for c in cells if c == word) < 2 and sum(1 for c in cells if pattern.search(c)) >= 2:
+                return (f"the task's word '{word}' is inside its cells, but code cannot read which column holds it, "
+                        "so it cannot tell whether the file holds only the rows asked. Read the list on the site "
+                        "with extract_table (all_pages=true) and save that instead")
+    return None
+
+
+def data_misfit(rows: list[dict[str, str]], part: tuple[int | None, int] | None,
+                values: dict[str, set[str]], unclear: dict[str, str] | None = None,
+                known: dict[str, set[str]] | None = None) -> str | None:
+    """Why a table does not hold what was asked (D57), or None: it is one page of a longer list, some of its rows
+    have another value in a column whose value the task names ("Status Shipped" in a file of the pending orders), or
+    it has a column for which the task is unclear (then no table of it is accepted in code: a failure, never a wrong
+    success)."""
+    if not rows:  # a header-only export is no file of the rows asked (QA16 round 4)
+        return "it holds no rows. Read the list the task asks for, then save or summarise it again"
+    if part is not None:
+        whole = f"the list has {part[1]}" if part[1] else "the list has more pages"
+        return (f"it holds the {len(rows)} rows of one page, but {whole}. Read all pages (extract_table with "
+                "all_pages=true) or use the site's own export")
+    # A file whose column the code cannot read (a CSV shape it misparses, QA16 round 10) still holds the values:
+    # one of that column's values in any cell, or in a column name, puts the column in the file.
+    # As a word anywhere in a cell: '="Pending"' (an Excel text cell) or a whole line quoted as one cell (round 11).
+    cells = {_spelt(str(c)) for row in rows for pair in row.items() for c in pair}
+
+    def held(vals: set[str]) -> list[str]:
+        return sorted(v for v in vals if any(re.search(rf"(?<![a-z0-9]){re.escape(v)}(?![a-z0-9])", c) for c in cells))
+
+    for column, why in sorted((unclear or {}).items()):
+        if any(column in row for row in rows) or held((known or {}).get(column, set())):
+            return why
+    for column, wanted in sorted(values.items()):
+        if not any(column in row for row in rows):
+            stray = held((known or {}).get(column, set()) - {_spelt(w) for w in wanted})
+            if stray:
+                return (f"it holds '{stray[0]}', a {column} the task does not ask for, in a table whose {column} "
+                        f"column code cannot read. Show only the {' or '.join(sorted(wanted))} rows on the site "
+                        "(its filter), then read or export them again")
+            continue
+        other = [row for row in rows if str(row.get(column, "")).strip().lower() not in wanted]
+        if other:
+            asked = " or ".join(sorted(wanted))
+            return (f"{len(other)} of its {len(rows)} rows have {column} '{other[0].get(column, '')}', not {asked} as "
+                    f"the task asks. Show only the {asked} rows on the site (its filter), then read or export them "
+                    "again")
+    return None

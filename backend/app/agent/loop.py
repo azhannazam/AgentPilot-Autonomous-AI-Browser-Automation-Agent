@@ -429,11 +429,17 @@ class AgentLoop:
                                   "Credentials) and run the task again.", code="AUTH_FAILED")
         # Without an answer or an error the request may well have worked: in doubt nothing is missing.
         changed = any((r["status"] or 0) < 400 and not r.get("failed") for r in ctx.changes)
-        goal = goals.missing(ctx.instruction, answered=bool(ctx.summaries or ctx.answers), files=bool(ctx.files),
+        goal = goals.missing(ctx.instruction, answered=bool(self._fitting_summaries(ctx) or ctx.answers),
+                             # only a file of the rows the task asks counts (D57)
+                             files=any(not self._misfit(ctx, f.get("data_ref")) for f in ctx.files),
                              changed=changed)
         if goal is None:
             return False
         message = goals.MESSAGES[goal]
+        wrong = [(f["name"], why) for f in ctx.files for why in [self._misfit(ctx, f.get("data_ref"))] if why]
+        if goal == goals.FILE and wrong:  # files were saved, but none holds what the task asks (D57)
+            message = (f"The task asks for a file, but no file saved holds what it asks: {wrong[-1][0]}: "
+                       f"{wrong[-1][1].split('. ')[0]}.")
         if goal in ctx.extensions:
             raise FatalAgentError(message, code="GOAL_NOT_MET")
         ctx.extensions.add(goal)
@@ -1052,7 +1058,7 @@ class AgentLoop:
         obs = await observe(ctx.session, int(ctx.limits["observation_token_budget"]))
         # Without a dataset there is nothing for summarise_data: such a "summary" step reports what the page says.
         says = verifier.SUMMARY_RE.search(step.description) is not None and not ctx.datasets
-        reports = (says or hints.REPORT_RE.search(step.description) is not None) and not ctx.summaries
+        reports = (says or hints.REPORT_RE.search(step.description) is not None) and not self._fitting_summaries(ctx)
         here = self._read_text(ctx, obs)
         known = "\n".join([here, *ctx.pages_seen, *hints.counts((rows for _, rows in ctx.datasets.values()), evidence)])
         bad = hints.ungrounded(evidence, known, ctx.instruction)
@@ -1099,10 +1105,44 @@ class AgentLoop:
         return verdict
 
     @staticmethod
+    def _misfit(ctx: RunContext, data_ref: str | None, summary: str | None = None) -> str | None:
+        """Why the table `data_ref` does not hold what the task asks, or None (D57). Every value the task names is a
+        filter of a file, whatever else it asks (QA16: a count in the same task must not switch it
+        off); where the text is unclear (several values, a word that may leave rows out), nothing is accepted. A
+        summary for a count the TASK asks ("how many orders are Shipped") may be of all rows instead: the whole list,
+        stating the count of the value asked next to it ("15 orders ... Shipped", "Shipped: 15")."""
+        if not data_ref or data_ref not in ctx.datasets:
+            return None
+        rows = ctx.datasets[data_ref][1]
+        # The user's task says which rows are asked, not the steps the model wrote ("make sure no other orders are
+        # included" must not refuse right work, and a value the model made up is no filter).
+        tables = [r for _, r in ctx.datasets.values()]
+        wanted, unclear = hints.task_filter(ctx.instruction, tables)
+        part = ctx.data_parts.get(data_ref)
+        why = hints.data_misfit(rows, part, wanted, unclear, hints.column_values(tables))
+        if why is None:  # a table whose value column code cannot read: a misread file, "Pending payment" (round 13)
+            source = next((str(d.get("source", "")) for d in ctx.dataset_info if d.get("data_ref") == data_ref), "")
+            why = hints.unread_value(ctx.instruction, rows, downloaded=source.startswith("download:"))
+        if why and summary is not None and part is None and wanted and not unclear and \
+                hints.COUNT_ASKED_RE.search(ctx.instruction):
+            if all(hints.states_count(summary, sum(str(r.get(col, "")).strip().lower() in vals for r in rows), vals)
+                   for col, vals in wanted.items()):
+                return None
+        return why
+
+    @staticmethod
+    def _fitting_summaries(ctx: RunContext) -> list[dict[str, Any]]:
+        """Summaries of data that is what the task asks: only these are the run's answer (D57)."""
+        return [s for s in ctx.summaries
+                if not AgentLoop._misfit(ctx, s.get("data_ref"), summary=str(s.get("summary", "")))]
+
+    @staticmethod
     def _read_text(ctx: RunContext, obs: Observation) -> str:
         """This page and everything the agent read with a tool."""
         cells = [str(v) for _, rows in ctx.datasets.values() for r in rows for v in r.values()]
-        return "\n".join([hints.page_text(obs), *ctx.read_texts, *cells, *(str(s["summary"]) for s in ctx.summaries)])
+        # A summary of other rows than the task asks is no source of an answer (D57, QA16).
+        return "\n".join([hints.page_text(obs), *ctx.read_texts, *cells,
+                          *(str(s["summary"]) for s in AgentLoop._fitting_summaries(ctx))])
 
     @staticmethod
     def _data_read(ctx: RunContext, step: PlanStep, evidence: str) -> str:
@@ -1123,7 +1163,8 @@ class AgentLoop:
     async def _verify_claim(self, ctx: RunContext, step: PlanStep, evidence: str, obs: Observation,
                             no_data: bool, data_read: str) -> verifier.StepVerdict:
         assert ctx.session is not None
-        builtin = None if no_data else verifier.builtin_intent_check(step.description, ctx.evidence)
+        builtin = None if no_data else verifier.builtin_intent_check(
+            step.description, ctx.evidence, lambda ref, summary=None: self._misfit(ctx, ref, summary))
         if builtin is not None:
             return verifier.StepVerdict(met=builtin.passed, method="builtin", checks=[builtin],
                                         reason=builtin.detail)
@@ -1165,7 +1206,8 @@ class AgentLoop:
         expected_check turning from false (at step start) to true. A check that was already true
         before the step's first action never auto-completes it.
         """
-        builtin = verifier.builtin_intent_check(step.description, ctx.evidence)
+        builtin = verifier.builtin_intent_check(
+            step.description, ctx.evidence, lambda ref, summary=None: self._misfit(ctx, ref, summary))
         if builtin is not None:
             return verifier.StepVerdict(met=True, method="auto_builtin", checks=[builtin],
                                         reason=builtin.detail) if builtin.passed else None
@@ -1205,7 +1247,7 @@ class AgentLoop:
             # sign-in is for the step that sends the form.
             return verifier.StepVerdict(met=True, method="auto_builtin", reason=f"the stored {asked} is in the field",
                                         checks=[Check("credential_typed", True, asked)])
-        if initially_met or (hints.REPORT_RE.search(step.description) and not ctx.summaries):
+        if initially_met or (hints.REPORT_RE.search(step.description) and not self._fitting_summaries(ctx)):
             return None  # a step that reports is done when the answer is stated, not when the page is open
         c = await self._expected_check(ctx, step)
         if c is not None and c.passed:
@@ -1461,14 +1503,25 @@ class AgentLoop:
         if ctx is None:
             return None
         parts: list[str] = []
-        if ctx.summaries:
-            parts.append(ctx.summaries[-1]["summary"])
+        fitting = self._fitting_summaries(ctx)
+        if fitting:  # a summary of other data (one page, unfiltered rows) is no answer (D57)
+            parts.append(fitting[-1]["summary"])
+            # An answer a step verified stays the answer: a summary never replaces it (D57, chaos run 21).
+            parts += [a for final, a in ctx.answers if final and not hints.values_in(a) <= hints.values_in(
+                fitting[-1]["summary"])]
         elif ctx.answers:
             parts.append(" ".join([a for final, a in ctx.answers if final] or [ctx.answers[-1][1]]))
-        files = [f for f in ctx.files]
+        def named(f: dict[str, Any]) -> str:
+            return f"{f['name']}" + (f" ({f['rows']} rows)" if f.get("rows") is not None else "")
+
+        wrong = {f["artifact_id"]: why for f in ctx.files for why in [self._misfit(ctx, f.get("data_ref"))] if why}
+        files = [f for f in ctx.files if f["artifact_id"] not in wrong]
         if files:
-            parts.append("Files produced: " + ", ".join(
-                f"{f['name']}" + (f" ({f['rows']} rows)" if f.get("rows") is not None else "") for f in files) + ".")
+            parts.append("Files produced: " + ", ".join(named(f) for f in files) + ".")
+        if wrong:  # kept as evidence, never passed off as a result (D57)
+            parts.append("Files that are not what the task asks: " + "; ".join(
+                f"{named(f)}: {wrong[f['artifact_id']].split('. ')[0]}" for f in ctx.files
+                if f["artifact_id"] in wrong) + ".")
         return " ".join(parts) or None
 
 

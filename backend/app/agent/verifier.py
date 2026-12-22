@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
@@ -93,12 +94,29 @@ def evaluate_expected_check(check: dict[str, Any], obs: Observation, ev: StepEvi
     return Check("unknown_check", False, f"unsupported check {ctype}")
 
 
-def builtin_intent_check(description: str, ev: StepEvidence) -> Check | None:
+def builtin_intent_check(description: str, ev: StepEvidence,
+                         misfit: Callable[..., str | None] | None = None) -> Check | None:
+    """A file or summary step is done by a file or summary made during it, but only one whose rows are what the task
+    asks: never one page of a longer list, nor rows with another value than the one the task names (D57: unfiltered
+    tables passed as "the pending orders"). `misfit(data_ref[, summary])` says why a table (or a summary of it)
+    does not fit, or None."""
     if SUMMARY_RE.search(description):
-        ok = any(s.get("numbers_ok") for s in ev.summaries) or bool(ev.summaries)
-        return Check("summary_produced", ok, "summarise_data result exists" if ok else "no summary produced")
+        if not ev.summaries:
+            return Check("summary_produced", False, "no summary produced")
+        reasons = [misfit(str(s.get("data_ref", "")), str(s.get("summary", ""))) if misfit else None
+                   for s in ev.summaries]
+        if all(reasons):
+            ref = ev.summaries[-1].get("data_ref")
+            return Check("summary_of_the_data_asked", False, f"the summary is of {ref}, which does not hold what the "
+                         f"task asks: {reasons[-1]}. Then call summarise_data on the data that does")
+        return Check("summary_produced", True, "summarise_data result exists, of the data the task asks for")
     if EXPORT_RE.search(description):
         files = [a for a in ev.artifacts if a["kind"] in ("CSV", "DOWNLOAD")]
+        # The latest file decides: a wrong file saved before the right one stays, named as such in the result.
+        why = misfit(str(files[-1]["data_ref"])) if files and misfit and files[-1].get("data_ref") else None
+        if why:
+            return Check("file_holds_the_data_asked", False, f"{files[-1]['name']} does not hold what the task asks: "
+                         f"{why}. Then save the file again")
         ok = bool(files)
         detail = f"{len(files)} file(s) created during the step"
         if not ok and ev.earlier_files:  # done one step early: it counts once it is saved for this step

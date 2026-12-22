@@ -6,6 +6,7 @@ import asyncio
 import csv
 import io
 import re
+from collections import Counter
 from typing import Any
 
 from app.agent.observer import Observation
@@ -155,14 +156,48 @@ def write_csv_bytes(columns: list[str], rows: list[dict[str, str]]) -> bytes:
     return ("﻿" + buf.getvalue()).encode("utf-8")
 
 
-def parse_csv_bytes(content: bytes) -> tuple[list[str], list[dict[str, str]]]:
-    text = content.decode("utf-8-sig", errors="replace")
-    reader = csv.reader(io.StringIO(text))
-    rows = list(reader)
-    if not rows:
+def parse_csv_bytes(content: bytes, plain: bool = False) -> tuple[list[str], list[dict[str, str]]]:
+    """Rows of a CSV file. The separator is the one of , ; tab | that gives the most rows of one width above one
+    (a European site exports "Order ID;Status;Total", QA16 round 9: read with commas it was one column, and no check
+    could see its Status); lines before the first row of that width (a title) are not the header. `plain`: a file this
+    code wrote (comma, first row the header), read back as it was written."""
+    if content[:2] in (b"\xff\xfe", b"\xfe\xff"):  # a UTF-16 report export (QA16 round 10)
+        text = content.decode("utf-16", errors="replace")
+    elif b"\x00" in content[:400]:
+        text = content.decode("utf-16-le" if content[1:2] == b"\x00" else "utf-16-be", errors="replace")
+    else:
+        text = content.decode("utf-8-sig", errors="replace")
+    best: tuple[int, int, list[list[str]]] | None = None
+    for sep in (",",) if plain else (",", ";", "\t", "|"):
+        try:  # newline="": a Mac "\r" line end is a line end, not an error that ends the run
+            parsed = [[r_cell if plain else _cell(r_cell) for r_cell in r]
+                      for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep, skipinitialspace=True)
+                      if any(cell.strip() for cell in r)]
+        except csv.Error:
+            continue
+        widths = Counter(len(r) for r in parsed if len(r) > 1)
+        width, n = widths.most_common(1)[0] if widths else (1, 0)  # one column never beats a table
+        if best is None or n > best[0]:
+            best = (n, width, parsed)
+    if best is None or not best[2]:
         return [], []
-    cols = rows[0]
-    return cols, [dict(zip(cols, r, strict=False)) for r in rows[1:] if any(cell.strip() for cell in r)]
+    _, width, rows = best
+    # The header is the first row of that width that is not a title: a title padded to the table's width ("Orders
+    # export,,", QA16 round 10) has fewer than half its cells filled in; a header with an empty name stays the header.
+    start = 0 if plain else next(
+        (i for i, r in enumerate(rows) if len(r) == width and 2 * sum(1 for c in r if c) >= width), 0)
+    cols: list[str] = []
+    for i, name in enumerate(rows[start]):  # an empty or repeated name must not swallow a column's cells
+        cols.append(name if name and name not in cols else f"{name or 'column'} {i + 1}")
+    return cols, [dict(zip(cols, r, strict=False)) for r in rows[start + 1:]]
+
+
+def _cell(text: str) -> str:
+    """A cell without the spaces and quotes around it, nor Excel's text wrapper ('="ORD-1001"', QA16 round 11)."""
+    text = text.strip()
+    if text.startswith('="') and text.endswith('"'):
+        text = text[2:-1]
+    return text.strip('"').strip()
 
 
 class SaveCsv(Tool):
@@ -185,7 +220,7 @@ class SaveCsv(Tool):
         artifact_id = ctx.services.save_artifact(kind="CSV", name=filename, content=content, mime_type="text/csv",
                                                  meta={"rows": len(rows), "columns": columns,
                                                        "data_ref": args["data_ref"]})
-        reread_cols, reread_rows = parse_csv_bytes(content)
+        reread_cols, reread_rows = parse_csv_bytes(content, plain=True)
         return ToolResult(data={"artifact_id": artifact_id, "filename": filename, "rows": len(rows)},
                           artifact_ids=[artifact_id],
                           internal={"rows": len(rows), "reread_rows": len(reread_rows),
@@ -255,12 +290,18 @@ class ClickAndDownload(Tool):
         is_csv = safe.lower().endswith(".csv")
         meta: dict[str, Any] = {"suggested_filename": raw_name}
         data: dict[str, Any] = {"filename": safe, "size_bytes": len(content)}
+        # A table sent as .txt or .tsv ("Export CSV" served as orders.txt, QA16 round 13) is judged like a CSV file.
+        cols, rows = parse_csv_bytes(content) if is_csv or safe.lower().endswith((".txt", ".tsv")) else ([], [])
+        if not is_csv and len(cols) < 2:
+            cols, rows = [], []
         if is_csv:
-            cols, rows = parse_csv_bytes(content)
+            meta.update({"rows": len(rows), "columns": cols})
+        if cols:
             meta.update({"rows": len(rows), "columns": cols})
             if cols:
                 ref = ctx.services.store_data(rows, cols, source=f"download:{safe}")
                 data.update({"data_ref": ref, "rows": len(rows), "columns": cols, "first_rows": rows[:5]})
+                meta["data_ref"] = ref
         artifact_id = ctx.services.save_artifact(kind="CSV" if is_csv else "DOWNLOAD", name=safe, path=target,
                                                  mime_type="text/csv" if is_csv else "application/octet-stream",
                                                  meta=meta)

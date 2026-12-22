@@ -143,6 +143,8 @@ class RunContext:
                              mime_type=mime_type, content=content, path=Path(path) if path else None,
                              action_id=self.action_id, meta=meta)
         info = {"artifact_id": art.id, "kind": kind, "name": art.name, "rows": (meta or {}).get("rows")}
+        if kind in ("CSV", "DOWNLOAD") and (meta or {}).get("data_ref"):
+            info["data_ref"] = str((meta or {})["data_ref"])  # the rows the file holds (D57)
         self.evidence.artifacts.append(info)
         if kind in ("CSV", "DOWNLOAD"):
             self.files.append(info)

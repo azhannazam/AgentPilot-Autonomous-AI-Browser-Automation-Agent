@@ -568,3 +568,127 @@ async def test_an_all_pages_read_that_began_on_a_later_page_decides_nothing(run_
          {"tool": "give_up", "args": {"reason": "stop"}}], verify=REFUSE)
     assert run.status != "SUCCEEDED"
     assert not any("answer_in_data" in (a.verification_json or "") for a in acts)
+
+
+# ------------------------------------------------------------------------------- D57: files and summaries of what is asked
+MIXED = [(f"ORD-{i}", "Pending" if i % 2 else "Shipped", f"{i}.00") for i in range(10, 16)]
+
+
+def _save(ref: str, name: str) -> dict[str, Any]:
+    return {"tool": "save_csv", "args": {"data_ref": ref, "filename": name}, "keep": True}
+
+
+def _summarise(ref: str) -> dict[str, Any]:
+    return {"tool": "summarise_data", "args": {"data_ref": ref}, "keep": True}
+
+
+async def test_an_unfiltered_file_is_not_the_pending_orders(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    pending = page("<p>Showing 1-3 of 3 pending orders</p>" + _ids([r for r in MIXED if r[1] == "Pending"],
+                                                                    "Pending orders"), "Pending orders")
+    _, run, steps, acts, _ = await run_task(
+        "Open the orders, find all pending orders, export them to CSV and generate a summary.",
+        {"/": (200, every), "/pending": (200, pending)},
+        [plan(step("Open the orders"), step("Export the pending orders to CSV"),
+              step("Generate a summary of the pending orders"))],
+        [go("/"), done(), _extract("Orders"), _save("d1", "all.csv"), done("Saved"), go("/pending"),
+         _extract("Pending orders"), _save("d2", "pending.csv"), _summarise("d1"), _summarise("d2")])
+    refused = [a.verification_json or "" for a in acts if "file_holds_the_data_asked" in (a.verification_json or "")]
+    assert refused and "3 of its 6 rows have Status 'Shipped'" in refused[0]
+    assert run.status == "SUCCEEDED"
+    assert (steps[1].result_note or "").startswith("auto_builtin: 2 file(s)")
+    assert "of the data the task asks for" in (steps[2].result_note or "")
+    outcome = run.outcome_summary or ""
+    assert "Files produced: pending.csv (3 rows)." in outcome
+    assert "Files that are not what the task asks: all.csv (6 rows): 3 of its 6 rows have Status 'Shipped'" in outcome
+    assert "6 rows" not in outcome.split("Files")[0]  # the answer is the summary of the 3 pending orders
+
+
+async def test_a_summary_of_one_page_is_not_the_answer_to_a_count(run_task: Any) -> None:
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    first = page("<p>Showing 1-10 of 30 orders</p>" + _ids(orders[:10], "Orders"), "Orders")
+    every = page("<p>Showing 1-30 of 30 orders</p>" + _ids(orders, "All orders"), "All orders")
+    _, run, steps, acts, _ = await run_task(
+        "Open the orders and tell me how many orders are shipped.", {"/": (200, first), "/all": (200, every)},
+        [plan(step("Open the orders"), step("Count the shipped orders"), step("Generate a summary of the result"))],
+        [go("/"), done(), _extract("Orders"), go("/all"), _extract("All orders"), done("6 orders are shipped"),
+         _summarise("d1"), done("2 orders are shipped"), _summarise("d2")], verify=REFUSE,
+        summaries=["2 orders are shipped.", "6 orders are shipped."])
+    assert any("summary_of_the_data_asked" in (a.verification_json or "") for a in acts)
+    assert run.status == "SUCCEEDED" and (steps[1].result_note or "").startswith("data_check")
+    assert "6 orders are shipped" in (run.outcome_summary or "") and "2 orders" not in (run.outcome_summary or "")
+
+
+async def test_a_run_whose_only_file_is_not_what_was_asked_is_no_success(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    _, run, _, _, _ = await run_task(
+        "Open the orders and export all pending orders to a CSV file.", {"/": (200, every)},
+        [plan(step("Open the orders"), step("Read the orders"), step("Save the data to a file")),
+         plan(step("Look again"))],
+        [go("/"), done(), _extract("Orders"), done("Read"), _save("d1", "pending.csv"), done("Kept"), done("Looked")])
+    assert (run.status, run.failure_code) == ("FAILED", "GOAL_NOT_MET")
+    assert "Files that are not what the task asks: pending.csv (6 rows)" in (run.outcome_summary or "")
+    assert "no file saved holds what it asks: pending.csv: 3 of its 6 rows" in (run.failure_message or "")
+
+
+async def test_a_count_asked_too_does_not_switch_off_the_filter_of_the_file(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    _, run, _, acts, _ = await run_task(
+        "Open the orders, export all pending orders to a CSV file and tell me how many there are.",
+        {"/": (200, every)},
+        [plan(step("Open the orders"), step("Export the pending orders to a CSV file."),
+              step("Report how many pending orders there are."))] * 4,
+        [go("/"), done(), _extract("Orders"), _save("d1", "pending_orders.csv"), *[done("Saved")] * 8,
+         {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert any("file_holds_the_data_asked" in (a.verification_json or "") for a in acts)
+    assert run.status != "SUCCEEDED"
+
+
+async def test_a_total_of_each_pending_order_is_still_a_file_of_the_pending_orders(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    _, run, _, acts, _ = await run_task(  # QA16 round 2: "total of" was taken for a count, and the filter was lost
+        "Open the orders and export the order ID and total of each pending order to a CSV file.", {"/": (200, every)},
+        [plan(step("Open the orders"), step("Read the orders"),
+              step("Export the order ID and total of each pending order to a CSV file."))] * 4,
+        [go("/"), done(), _extract("Orders"), done("Read"), _save("d1", "pending_orders.csv"), *[done("Saved")] * 8,
+         {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert any("file_holds_the_data_asked" in (a.verification_json or "") for a in acts)
+    assert run.status != "SUCCEEDED"
+
+
+async def test_a_summary_of_all_rows_must_state_the_count_asked(run_task: Any) -> None:
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    every = page("<p>Showing 1-30 of 30 orders</p>" + _ids(orders, "All orders"), "All orders")
+    _, run, _, acts, _ = await run_task(
+        "Open the orders and tell me how many orders are shipped.", {"/": (200, every)},
+        [plan(step("Open the orders"), step("Read the orders"), step("Generate a summary of the result"))],
+        [go("/"), done(), _extract("All orders"), done("Read"), _summarise("d1"), done("30 shipped orders"),
+         _summarise("d1")], summaries=["There are 30 shipped orders.", "6 of the 30 orders are shipped."])
+    assert any("summary_of_the_data_asked" in (a.verification_json or "") for a in acts)
+    assert run.status == "SUCCEEDED" and "6 of the 30 orders are shipped" in (run.outcome_summary or "")
+    assert "There are 30 shipped" not in (run.outcome_summary or "")
+
+
+async def test_a_task_that_leaves_rows_out_in_other_words_accepts_no_unfiltered_file(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    _, run, _, acts, _ = await run_task(  # QA16 round 3: "don't include" made the left-out values wanted ones
+        "Open the orders, find all pending orders, export them to CSV and generate a summary. Don't include shipped "
+        "or cancelled orders.", {"/": (200, every)},
+        [plan(step("Open the orders"), step("Export them to CSV"), step("Generate a summary"))] * 4,
+        [go("/"), done(), _extract("Orders"), _save("d1", "pending_orders.csv"), _summarise("d1"),
+         *[done("Done")] * 8, {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert any("code cannot tell which rows it asks for" in (a.verification_json or "") for a in acts)
+    assert run.status != "SUCCEEDED"
+
+
+async def test_the_rows_a_task_leaves_out_are_never_its_file(run_task: Any) -> None:
+    cancelled = [(f"ORD-{i}", "Cancelled", f"{i}.00") for i in range(20, 24)]
+    rows = page("<p>Showing 1-4 of 4 cancelled orders</p>" + _ids(cancelled, "Cancelled orders"), "Orders")
+    _, run, _, acts, _ = await run_task(  # QA16 round 4: the model filtered to exactly the rows the user excluded
+        "Open the orders and export them to a CSV file, excluding every order with the status cancelled.",
+        {"/": (200, rows)},
+        [plan(step("Open the orders"), step("Read the cancelled orders"), step("Export them to a CSV file"))] * 4,
+        [go("/"), done(), _extract("Cancelled orders"), done("Read"), _save("d1", "orders.csv"),
+         *[done("Saved")] * 8, {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert any("code cannot tell which rows it asks for" in (a.verification_json or "") for a in acts)
+    assert run.status != "SUCCEEDED"
