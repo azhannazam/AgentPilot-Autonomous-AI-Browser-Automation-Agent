@@ -24,7 +24,16 @@ export function useCountdown(expiresAt: string | undefined): number {
 }
 
 /** Approval decision (spec 8.2 "/approvals/:id"): plain-language action, reasons, screenshot, large buttons. */
-export function ApprovalPanel({ approvalId, onDone }: { approvalId: number; onDone?: () => void }) {
+export function ApprovalPanel({
+  approvalId,
+  onDone,
+  canDecide = true,
+}: {
+  approvalId: number;
+  onDone?: () => void;
+  /** Viewers see the request but cannot decide it; the server refuses them anyway (403). */
+  canDecide?: boolean;
+}) {
   const qc = useQueryClient();
   const [note, setNote] = useState("");
   const q = useQuery({
@@ -80,7 +89,11 @@ export function ApprovalPanel({ approvalId, onDone }: { approvalId: number; onDo
           className="max-h-[50vh] w-full rounded border object-contain"
         />
       )}
-      {pending ? (
+      {pending && !canDecide ? (
+        <p className="rounded bg-slate-100 p-2 text-sm">
+          Waiting for an operator or admin to decide. Viewers can see requests but not decide them.
+        </p>
+      ) : pending ? (
         <>
           <p className="text-sm" aria-live="polite">
             Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}

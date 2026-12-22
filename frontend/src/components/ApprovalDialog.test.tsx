@@ -95,3 +95,19 @@ it("keeps keyboard focus inside the dialog and returns it on close", async () =>
   expect(document.activeElement).toBe(opener);
   opener.remove();
 });
+
+it("shows a viewer the request without decision buttons (QA18)", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () => new Response(JSON.stringify(approval), { status: 200 }),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApprovalPanel approvalId={4} canDecide={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Viewers can see requests but not decide them/)).toBeInTheDocument();
+  expect(screen.getByText("Enters a stored credential")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Reject/ })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Note (optional)")).not.toBeInTheDocument();
+});

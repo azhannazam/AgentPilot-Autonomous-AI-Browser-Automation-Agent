@@ -1,3 +1,28 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Phones: the bottom tab bar is fixed (AppShell, lg:hidden). Keep anything scrolled into view (focus, the
+   approval buttons) clear of it, so a tap lands on the button and not on the bar (Phase 5, NFR-12). */
+@media (max-width: 1023.98px) {
+  html {
+    scroll-padding-bottom: 5rem;
+  }
+}
+
+/* Long unbroken text (a URL in an instruction, a summary or a step) wraps instead of widening the page: at 360 px
+   one long URL made the run page, the approval dialog and the report scroll sideways (QA18). Text only breaks
+   inside a word when the word does not fit on its own line. */
+p,
+li,
+dd,
+dt,
+h1,
+h2,
+h3,
+h4,
+label,
+summary,
+blockquote {
+  overflow-wrap: anywhere;
+}

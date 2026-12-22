@@ -39,7 +39,7 @@ function Badge({ n }: { n: number }) {
 }
 
 /** Persistent banner while any approval is pending (spec 8.1). */
-function ApprovalBanner({ items }: { items: Approval[] }) {
+function ApprovalBanner({ items, canDecide }: { items: Approval[]; canDecide: boolean }) {
   const loc = useLocation();
   if (items.length === 0 || loc.pathname.startsWith("/approvals/")) return null;
   const first = items[0];
@@ -47,7 +47,7 @@ function ApprovalBanner({ items }: { items: Approval[] }) {
     <div role="status" className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
       <span aria-hidden="true">✋ </span>
       {items.length === 1
-        ? "An action is waiting for your approval: "
+        ? `An action is waiting for ${canDecide ? "your " : ""}approval: `
         : `${items.length} actions are waiting: `}
       <Link className="font-semibold underline" to={`/approvals/${first.id}`}>
         {first.action?.description ?? `approval #${first.id}`}
@@ -77,14 +77,18 @@ export function AppShell({
           AgentPilot
         </Link>
         <SystemStatus />
-        <span className="text-sm">
-          {user.display_name} <span className="text-slate-500">({user.role})</span>
+        {/* A long name without spaces (an email address) must not widen the page on a phone (QA18). */}
+        <span className="flex min-w-0 max-w-full text-sm">
+          <span className="truncate" title={user.display_name}>
+            {user.display_name}
+          </span>
+          <span className="ml-1 shrink-0 text-slate-500">({user.role})</span>
         </span>
         <button className="rounded border px-3 py-1 text-sm" onClick={onLogout}>
           Sign out
         </button>
       </header>
-      <ApprovalBanner items={items} />
+      <ApprovalBanner items={items} canDecide={user.role !== "viewer"} />
       <div className="flex">
         <nav aria-label="Main" className="hidden w-52 shrink-0 space-y-1 p-3 lg:block">
           {(user.role === "admin" ? [...NAV, ...MORE_NAV, SETTINGS] : [...NAV, ...MORE_NAV]).map((n) => (

@@ -371,7 +371,8 @@ function LimitsAndRules() {
                   set("sensitive_rules", { ...draft.sensitive_rules, [rule]: e.target.checked })
                 }
               />
-              {RULE_LABELS[rule] ?? rule} <code className="text-xs text-slate-500">{rule}</code>
+              {RULE_LABELS[rule] ?? rule}{" "}
+              <code className="text-xs text-slate-500 [overflow-wrap:break-word]">{rule}</code>
             </label>
           ))}
         </fieldset>

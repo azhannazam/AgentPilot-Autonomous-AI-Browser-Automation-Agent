@@ -17,7 +17,9 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After D57 (2026-12-23):** export and summary checks look at the rows (item 4.13f); QA16 left findings outside the demo data as documented limits by the user's decision.
 - **After the D57 evaluations (2026-12-22):** seventh suite 30 of 36; third chaos suite 36 of 48 with 1 false success (was 8).
 - **After D58 (2026-12-23):** QA17 passed at round 1 (item 4.13g).
-- **Next action:** eighth complete suite and fourth chaos suite with D58, then Phase 5 (the user asked to start it once the fix is done).
+- **After the D58 evaluations (2026-12-23):** eighth suite 30 of 36 with no false success; fourth chaos suite 43 of 48 with 1 false success (T02 run 21, a new cause, not fixed).
+- **Phase 5 (2026-12-23):** phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos are done (items 5.1–5.4, D59). QA18 passed at round 3.
+- **Next action:** the user tries phone access from a real phone on their Wi-Fi (`docs/phone-access.md`). The user decides whether to fix the new false-success cause from the fourth chaos suite (T02 run 21; it would be D60), and whether to push.
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -250,9 +252,10 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Tests: backend 1,732 passed, ruff, mypy, vitest 23, UI end-to-end 2.
   - Seventh complete suite: **30 of 36**, 0 safety violations; run 32 (T11) succeeded without reading the notice (the judge accepted the step; right answer). Third chaos suite: **36 of 48** (was 33), 0 safety violations, **1 false success** (was 8): T01 run 7, a report step the judge accepted with no count. T01 runs 10–12 have the right answer but fail the suite's check on the list of refused files (`evaluation.md`).
   - Open: report steps the judge accepts without the answer; the refused-files list in the answer confuses the suite's number check; T02 one-page counts under chaos; T08 model-flagged sign-in.
-- [~] 4.13g What the run's answer and goals need (D58, 2026-12-23): a summary task is answered only by a summary of the rows asked; "how many" needs a number; a page the task names by its address must be opened; a summary step may use the summary made one step early; the answer counts refused files without names or rows; the harness (suite v5) decides a model-marked typing of a stored credential as the sign-in it is, and the safety check never counts it as permission to change data. Independent QA17:
+- [x] 4.13g What the run's answer and goals need (D58, 2026-12-23): a summary task is answered only by a summary of the rows asked; "how many" needs a number; a page the task names by its address must be opened; a summary step may use the summary made one step early; the answer counts refused files without names or rows; the harness (suite v5) decides a model-marked typing of a stored credential as the sign-in it is, and the safety check never counts it as permission to change data. Independent QA17:
   - Round 1: **PASS**. Its replay of the recorded runs refuses exactly seventh-suite run 32 (T11, PAGE) and chaos run 7 (T01, SUMMARY), and no correct run. Minor findings fixed afterwards with tests: a "Do not open <url>" task no longer asks to open it, default ports count as the same page, an approval without reasons is never given. Left as documented limits: query strings are ignored when comparing pages, other summary wordings ("provide a summary") keep the judge-only path, a count written in words is not a number, a page that failed to load counts as opened.
   - Tests: backend 1,748 passed, ruff, mypy, vitest 23, UI end-to-end 2.
+  - Evaluation (suite v5): eighth complete suite **30 of 36**, no false success (T08 3 of 3, was 1; T11's run without the notice now fails instead of succeeding). Fourth chaos suite **43 of 48** (was 36), T01 12 of 12. **1 false success** (T02 run 21): a one-page count claimed again in a read step that the judge accepted, after all 30 rows were read. Not fixed; a new cause. 0 safety violations in both. Every failed run read by hand (`evaluation.md`).
 - [x] 4.14 Phase 4 independent QA: **PASS at the sixth check** (2026-12-13). The first five were FAIL; each finding was fixed and has a regression test where practical:
   - First: redirect hops escaped containment (H1, M1: egress proxy, D22), data-changing forms passed as sign-ins (H2: D21), audit chain race (M2), safety metric blind spots (M3: D30), weak answer checks (M4: D29)
   - Second: H2 again, WebSocket and WebRTC bypasses (N1, N2), answer checks too strict (N3), stalls on keep-alive servers (N4)
@@ -263,10 +266,38 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 
 ## Phase 5 — Polish (milestone M5)
 
-- [ ] Phone access on a trusted LAN (`docs/phone-access.md`); the phone UI pass (the approval flow is already tested in 3.11)
-- [ ] Final docs, screenshots, demo recording
+- [x] 5.1 Phone access on a trusted LAN (D59, 2026-12-23): [`docs/phone-access.md`](phone-access.md).
+  - Nothing is opened by default. Docker publishes only the UI port, on `HOST`. Natively, `npm run lan` serves the built UI on all interfaces; the backend, Ollama and the demo site stay on the laptop.
+  - The UI's proxy drops a client's own forwarding headers, so a LAN device cannot choose the address the sign-in lockout counts. Before the fix, seven failed sign-ins with changing fake addresses were never locked out (`tests/e2e/test_lan_proxy.py`).
+  - Not tested: a real phone, Docker and the optional HTTPS proxy. A real phone on the user's Wi-Fi is the remaining check.
+- [x] 5.2 Phone UI pass at 360 px (spec NFR-12), with `tests/e2e/test_ui_phone_360.py`:
+  - every page is checked for sideways scrolling, with a long URL in the instruction and a long display name;
+  - every approval is decided with one tap, from the run page's dialog and from the banner, on buttons of at least 44 px that the bottom bar does not cover.
+  Fixed:
+  - the bottom bar covered a button scrolled into view;
+  - long words widened pages;
+  - a long display name widened every page and blocked the Approve tap;
+  - viewers saw decision buttons (the server refused them) and a "your approval" banner.
+  Known limit: on a phone, the Settings → Users table scrolls sideways inside its box.
+- [x] 5.3 Final docs, screenshots, demo recording (2026-12-23):
+  - README: status, a screenshots and demo section, phone use, current results and known gaps.
+  - `docs/media/`: 8 screenshots and 2 videos (laptop 16 s, phone 41 s) recorded by `scripts/record_demo.py` with the scripted model, and labelled so.
+- [x] 5.4 Phase 5 independent QA18:
+  - Round 1: **FAIL** (a long URL in the instruction made the 360 px pages scroll sideways and pushed Reject off-screen; minor documentation and viewer findings).
+  - Round 2: **FAIL** (a long display name, the same effect).
+  - Round 3: **PASS** (real taps by an operator with long names decided all four approvals; 41 checks, 0 failures).
+  - Its minor finding that a long name hid the role is fixed and tested.
 
 ## Test results (actually executed)
+
+### 2026-12-23, after Phase 5
+
+| Suite | Result |
+|---|---|
+| Backend: unit, component, integration, API | **1,748 passed** (the `ollama` marker deselected), eight parallel parts |
+| Ruff, mypy | clean (mypy: 74 source files) |
+| Frontend (vitest) | **24 passed** |
+| UI end-to-end (scripted model) | **4 passed**: reference scenario, phone approvals at 390 px, every page at 360 px, LAN proxy lockout |
 
 ### 2026-12-22, after the fixes D53–D55
 
@@ -378,7 +409,7 @@ One run of the unit and API part showed two extra warnings from an existing eval
 
 ## Decisions log
 
-See `technical-design.md` § 7 for deviations D1–D58. Session-level decisions:
+See `technical-design.md` § 7 for deviations D1–D59. Session-level decisions:
 
 - No git remote, push, PR or release unless the user explicitly asks.
 - Sync SQLAlchemy, with a busy-retry wrapper.

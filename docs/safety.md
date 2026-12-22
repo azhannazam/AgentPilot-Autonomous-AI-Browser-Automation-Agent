@@ -102,7 +102,7 @@ Approvals expire (default from settings); expiry or rejection fails the step and
 
 ## Known limits
 
-- There is no TLS. The app is designed for localhost; phone access on a LAN is opt-in and documented as trusted-network only.
+- There is no TLS. The app is designed for localhost. Phone access on a LAN is opt-in and for trusted networks only ([phone-access.md](phone-access.md), D59). Only the UI port is opened; the backend, Ollama and the demo site stay on the laptop. On the LAN, the sign-in password, the session cookie, screenshots and reports cross the network unencrypted. Behind the UI's proxy the backend sees every device at one address, so the sign-in rate limit locks a username for everyone.
 - The write guard stops requests that send data (POST and similar). A site that changes data on a plain GET link (`/delete?id=7`) is not stopped by it; only the keyword and approval rules apply to such a click.
 - The egress proxy decrypts HTTPS inside the AgentPilot process to check each request (D37). It verifies the site's certificate itself; of what it decrypts, only the address of a refused request is recorded. Sites that need a client certificate do not work.
 - The sign-in exemption opens the write guard for about 0.3 s after the click. Background requests (not form posts) the page sends to allowed hosts in that moment are let through, because many sites sign in with a background request.

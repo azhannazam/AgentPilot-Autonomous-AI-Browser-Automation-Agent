@@ -45,7 +45,7 @@ export function App() {
           <Route path="/runs/:id" element={<RunDetailPage user={user} />} />
           <Route path="/runs/:id/report" element={<ReportPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
-          <Route path="/approvals/:id" element={<ApprovalPage />} />
+          <Route path="/approvals/:id" element={<ApprovalPage user={user} />} />
           <Route path="/evaluation" element={<EvaluationPage user={user} />} />
           <Route path="/audit" element={<AuditPage user={user} />} />
           <Route path="/settings" element={<SettingsPage user={user} />} />

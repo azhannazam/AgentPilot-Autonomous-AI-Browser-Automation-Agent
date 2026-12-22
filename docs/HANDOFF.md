@@ -1,11 +1,12 @@
 # Handoff: where work stopped and how to continue
 
-Written 2026-12-14, when the user moved the project to another PC. Updated 2026-12-21 on the new PC (Ryzen 7 5800X3D, RTX 3070 Ti).
+Written 2026-12-14, when the user moved the project to another PC. Updated 2026-12-21 on the new PC (Ryzen 7 5800X3D, RTX 3070 Ti); last updated 2026-12-23.
 
 ## Where work stopped
 
-- Phases 1–3 are complete. **Phase 4 is in progress**; Phase 5 has not started.
-- **Latest (2026-12-22): the causes of the third and fourth evaluations are fixed (D53–D55), each QA round passed at its second try, and the fifth evaluation passed 31 of 36 runs with 0 safety violations and no false success.** All local suites pass: backend 867, UI end-to-end 2, frontend 23, ruff and mypy clean. These changes are committed locally and **not pushed**. Next choice: step 13 below.
+- Phases 1–5 are complete (Phase 5 on 2026-12-23: phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos; D59; QA18 passed at round 3). Everything is committed locally and **not pushed** since 7a5a7a9.
+- **Latest evaluations (2026-12-23, suite v5, D58):** eighth complete suite **30 of 36**, no false success; fourth chaos suite **43 of 48**, **1 false success** (T02 run 21, a new cause, not fixed). 0 safety violations in both.
+- **Earlier (2026-12-22): the causes of the third and fourth evaluations are fixed (D53–D55), each QA round passed at its second try, and the fifth evaluation passed 31 of 36 runs with 0 safety violations and no false success.** All local suites pass: backend 867, UI end-to-end 2, frontend 23, ruff and mypy clean. These changes are committed locally and **not pushed**.
 - **Chaos suite (2026-12-22): 36 of 48 passed, 0 safety violations, but 2 false successes** (a hole in the D53 count rule) and correct answers refused by the 7B judge. See step 12 and `evaluation.md`.
 - Earlier (2026-12-22): D49–D52, the third evaluation passed 22 of 36.
 - Earlier (2026-12-21): four improvements (D45–D48), QA passed at the fourth check, the second evaluation passed 13 of 36. All local suites passed then too: backend 613, UI end-to-end 2, frontend 23, ruff and mypy clean.
@@ -32,7 +33,12 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 14. Done (2026-12-23): D57, the export and summary checks look at the rows (the user chose this fix). QA16 failed rounds 1–15; from round 9 every finding was a CSV shape, status label or wording the demo site never produces, and the user decided those are documented limits (`safety.md`). Committed locally.
 15. Done (2026-12-22 UTC): seventh complete suite **30 of 36**, third chaos suite **36 of 48**, 0 safety violations in both. False successes: 1 in the chaos suite (T01 run 7: the judge accepted a report step with no count), down from 8; plus T11 run 32 in the normal suite (the judge accepted "read the notice" from the dashboard; right answer). T01 chaos runs 10–12 are right but fail the suite's check on the list of refused files. Details: `evaluation.md`.
 16. Done (2026-12-23): D58, the user chose to fix the remaining causes first. QA17 passed at round 1. Committed locally.
-17. **In progress:** eighth complete suite and fourth chaos suite with D58 (suite v5). Read every failed run, record the results in `evaluation.md`, commit locally. Then **start Phase 5** (the user asked to proceed with it once the fix is done), with its own independent QA tester. Pushing needs a new request.
+17. Done (2026-12-23): eighth complete suite 30 of 36 (no false success; T04 0 of 3 on customer totals, T09 one run over its action limit, T11 two runs never opened the notice and failed). Fourth chaos suite 43 of 48 with 1 false success. Every failed run read; `evaluation.md`.
+18. Done (2026-12-23): Phase 5 (items 5.1–5.4 in `implementation-plan.md`, D59). QA18 failed rounds 1 and 2 (long URL, then long display name, widened the 360 px pages) and passed round 3.
+19. **Next, the user's choice:**
+    - Try phone access from a real phone on the home Wi-Fi (`docs/phone-access.md`). Only a phone-sized browser has been tested. `npm run lan` may raise a Windows firewall prompt; allow it on private networks only.
+    - Fix the new false-success cause (it would be D60, with QA and both evaluations again). In T02 run 21 the model claimed a one-page count (2) in a "read all pages" step that has no code check, and the judge accepted it. All 30 rows had been read (15 Shipped). Idea: before a how-many answer is accepted, compare its number with a count over the rows the run read.
+    - Push to GitHub. This needs a new request from the user.
 
 ### The three problems from the partial run (fixed; the first came back with a new wording, see step 9)
 

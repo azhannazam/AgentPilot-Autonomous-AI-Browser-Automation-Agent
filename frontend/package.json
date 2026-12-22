@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "lan": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
     "lint": "eslint src",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",

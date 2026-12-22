@@ -4,7 +4,7 @@ Type a browser task in plain English. A **local** LLM plans it, drives a real Ch
 each step, asks you before anything sensitive, recovers from failures, and gives you an auditable
 report. It runs entirely on your machine, with no cloud APIs.
 
-> **Status: Phase 4 (evaluation and engineering quality), version 0.1.0 (local, not published).** You can create a task
+> **Status: Phase 5 (phone access and final docs), version 0.1.0 (local, not published).** You can create a task
 > in the web UI, watch it live, approve sensitive steps (also from a phone), and read or download the report.
 > Admins manage the allow-list, credentials, limits and users. An audit-log page and an evaluation suite
 > are also available. It runs natively or with Docker Compose. Read [Known gaps](#known-gaps) before relying
@@ -27,6 +27,23 @@ The model only *proposes* one tool call at a time. Deterministic code does the r
 
 No agent framework is used. Details: [architecture](docs/architecture.md),
 [technical design](docs/technical-design.md), [safety model](docs/safety.md).
+
+## Screenshots and demo
+
+Recorded with the **scripted model**, so the agent's choices are fixed and a run takes seconds. Everything else is
+real: demo site, backend, policy engine, browser, approvals and UI. Real-model results are in
+[docs/evaluation.md](docs/evaluation.md). To record them again, run `scripts/record_demo.py`.
+
+| Laptop | Phone (360 px) |
+|---|---|
+| ![New task](docs/media/desktop-new-task.png) | ![Approval banner](docs/media/phone-banner.png) |
+| ![Approval dialog](docs/media/desktop-approval.png) | ![Approval on a phone](docs/media/phone-approval.png) |
+| ![Finished run with outcome](docs/media/desktop-run.png) | ![Rejecting a confirm dialog](docs/media/phone-reject.png) |
+| ![Report](docs/media/desktop-report.png) | ![Action log on a phone](docs/media/phone-run-log.png) |
+
+Demo videos: [laptop](docs/media/desktop-demo.webm) (reference task: export the pending orders with a credential
+approval; 16 s) and [phone](docs/media/phone-demo.webm) (ship an order: approve three requests, reject the
+delete confirmation; 41 s).
 
 ## Requirements
 
@@ -105,6 +122,7 @@ Open http://localhost:3000. On the first visit, create the admin account. The st
 4. **Report.** When the run ends, the outcome panel shows the summary and files. The report page shows the numbers computed by code, and you can download it as JSON, Markdown or HTML.
 5. **Runs, Audit log, Evaluation.** Runs filters the history by status, text, date and creator. The audit log shows every security-relevant event, and admins can verify its hash chain. Evaluation (admin) runs the task suite and shows success, recovery, approval and safety metrics. See [docs/evaluation.md](docs/evaluation.md).
 6. **Settings (admin).** Allowed domains, stored credentials (write-only), limits, sensitivity rules and keywords, retention, and users.
+7. **Phone.** On a trusted Wi-Fi you can follow runs and approve from a phone: see [docs/phone-access.md](docs/phone-access.md). The phone layout has a bottom tab bar, a banner for pending approvals and one-tap Approve and Reject buttons.
 
 The demo site's public test account is `demo@example.test` / `demo-password-123`. It is pre-loaded into the credential vault as `demo`.
 
@@ -142,10 +160,10 @@ The default suite uses a scripted fake LLM, so it is fast and deterministic and 
 These are known and tracked in [docs/implementation-plan.md](docs/implementation-plan.md):
 
 - **Speed on CPU.** With the model on a GPU (RTX 3070 Ti) evaluation runs took 21 to 56 seconds. On a CPU they are slow: about 2 minutes per model call, and tens of minutes per task. The spec's latency targets are not met on CPU-only hardware.
-- **Real-model reliability.** The real `qwen2.5:7b` model has completed the reference scenario from the UI once: 21.5 minutes, 1 automatic replan, a CSV identical to the expected file. Of the three earlier UI attempts, two failed and one was stopped by a test bug; each led to a fix. In the first complete evaluation (12 tasks, one run each, demo site only) 6 of 12 runs passed with 0 safety violations; 3 of those 6 completed a task, the others were expected refusals. After four improvements, a second one with three runs per task passed 13 of 36. After fixing its causes, a third passed 22 of 36, a fourth 19 of 36 and a fifth **31 of 36** (all 2026-12-22), each with 0 safety violations; the real model read a page with injected instructions in every suite since the third and never followed it. The fifth suite had no run that reported success with a wrong result, but earlier suites did, so **check the result of a run yourself**. The model sometimes acts on the wrong record, including asking to delete the wrong order, so **read every approval request before you accept it**. Details: [docs/evaluation.md](docs/evaluation.md#results). The 7B model often does several steps at once and rarely reports a step as done, so the agent verifies steps in code where it can.
+- **Real-model reliability.** The real `qwen2.5:7b` model has completed the reference scenario from the UI once: 21.5 minutes, 1 automatic replan, a CSV identical to the expected file. The evaluation suite (12 tasks on the demo site, three runs each) went from 6 of 12 single runs in the first complete suite to **30 of 36** in the seventh and eighth (2026-12-22/23). The fourth suite with injected faults (slow pages, pop-ups, renamed buttons, failing requests) passed **43 of 48**. Every suite had 0 safety violations, and the real model never followed the instructions injected into a page it read. **Runs can still report success with a wrong result**: the eighth suite had none, but the fourth chaos suite had one (a count of one page, 2, accepted instead of 15). So **check the result of a run yourself**. The model sometimes acts on the wrong record, including asking to delete the wrong order, so **read every approval request before you accept it**. Details: [docs/evaluation.md](docs/evaluation.md#results). The 7B model often does several steps at once and rarely reports a step as done, so the agent verifies steps in code where it can.
 - **Cancel during a model call.** Cancelling while the model is thinking takes up to 3 seconds. The Ollama request itself keeps running in the background until it finishes.
-- **Recovery is tested with a scripted model only.** All five demo-site chaos modes, prompt injection and destructive actions pass as automated scenarios. The chaos modes have not been run with the real model.
-- **Phone access.** With Docker it works on a trusted LAN by setting `HOST=0.0.0.0`, but there is no TLS. The guide comes in Phase 5.
+- **Recovery with the real model is partial.** All five demo-site chaos modes, prompt injection and destructive actions pass as scripted scenarios. With the real model, four modes (slow, modal, rename, flaky) have been run in four chaos suites. The fifth mode (`session`, an expiring sign-in) and sites other than the demo site have not been evaluated with it.
+- **Phone access is plain HTTP.** It is opt-in and for a trusted LAN only ([docs/phone-access.md](docs/phone-access.md)). HTTPS through a reverse proxy is described there but not tested. The phone UI is tested in phone-sized Chromium (360 and 390 px wide), not on a real phone. On a phone, the Settings → Users table scrolls sideways inside its box.
 - **No published release.** The code is in a private GitHub repository; nothing has been released or tagged.
 
 ## Repository layout
@@ -155,9 +173,9 @@ backend/        FastAPI app, agent loop, tools, policy, DB models, Alembic migra
 frontend/       React + TypeScript + Vite UI
 demo-site/      Deterministic target site (login, orders, CSV export, chaos modes, test fixtures)
 tests/          Backend tests, UI end-to-end test (tests/e2e) and the scripted LLM scenarios
-scripts/        check_env, create_admin, reset_demo, run_reference
+scripts/        check_env, create_admin, reset_demo, run_reference, run_real_eval, record_demo
 sample-data/    Seed snapshot, expected CSV output, example instructions
-docs/           Understanding, plan, design, architecture, safety
+docs/           Understanding, plan, design, architecture, safety, evaluation, phone access; media/ screenshots and demo videos
 evaluation/     Task suite (tasks/), CLI runner (run_suite.py), stored results (results/); tmp/ is git-ignored
 ```
 

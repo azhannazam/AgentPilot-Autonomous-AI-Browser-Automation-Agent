@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { ApprovalPanel, useCountdown } from "../components/ApprovalDialog";
 import { usePendingApprovals } from "../components/AppShell";
 import { ErrorBanner } from "../components/ErrorBanner";
-import type { Approval, Paged } from "../types/api";
+import type { Approval, Paged, User } from "../types/api";
 
 function PendingRow({ ap }: { ap: Approval }) {
   const left = useCountdown(ap.expires_at);
@@ -73,7 +73,7 @@ export function ApprovalsPage() {
   );
 }
 
-export function ApprovalPage() {
+export function ApprovalPage({ user }: { user: User }) {
   const id = Number(useParams().id);
   const navigate = useNavigate();
   return (
@@ -81,7 +81,11 @@ export function ApprovalPage() {
       <Link className="text-sm underline" to="/approvals">
         ← All approvals
       </Link>
-      <ApprovalPanel approvalId={id} onDone={() => navigate("/approvals")} />
+      <ApprovalPanel
+        approvalId={id}
+        canDecide={user.role !== "viewer"}
+        onDone={() => navigate("/approvals")}
+      />
     </section>
   );
 }
