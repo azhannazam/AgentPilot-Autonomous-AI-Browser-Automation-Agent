@@ -15,7 +15,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **Chaos suite (2026-12-22):** the chaos modes with the real model: 36 of 48 passed, 0 safety violations. **Two T02 runs reported a wrong count as success**: the D53 count rule refuses a count from one page, but accepts the same count once all rows were read, without checking it against them. The 7B judge also refused correct answers (T02, T04, T06). Not fixed yet.
 - **After D56 (2026-12-22):** QA15 passed at round 13. Sixth suite 25 of 36 with no false success; second chaos suite 33 of 48 with **8 false successes** from the older export and summary checks (item 4.13e).
 - **After D57 (2026-12-23):** export and summary checks look at the rows (item 4.13f); QA16 left findings outside the demo data as documented limits by the user's decision.
-- **Next action:** seventh complete suite and third chaos suite with D57, then the user decides on Phase 5.
+- **After the D57 evaluations (2026-12-22):** seventh suite 30 of 36; third chaos suite 36 of 48 with 1 false success (was 8).
+- **Next action:** the user decides whether to fix the remaining causes (report steps without the answer, the refused-files wording) or start Phase 5.
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -246,6 +247,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Round 15: **FAIL** on status cells that hold text differing in every row ("Pending since 2026-01-07"). The user decided (2026-12-23) that findings outside the demo site's data are documented limits (`safety.md`); everything that touches the demo site and the suite's tasks passed (must-pass T01–T05, T07, T11; no suite task refused on the demo tables; replay of the recorded runs refuses every recorded false success and keeps every correct file).
   - Known costs (documented): correct work refused in unclear wordings ("Export the pending orders. Do not change anything on the site.", "read all orders and tell me how many are Shipped"), and on sites whose status cells hold more than the task's word. Judge-dependent: a report step quoting a refused summary; a wrong filter step the judge accepts.
   - Tests: backend 1,732 passed, ruff, mypy, vitest 23, UI end-to-end 2.
+  - Seventh complete suite: **30 of 36**, 0 safety violations; run 32 (T11) succeeded without reading the notice (the judge accepted the step; right answer). Third chaos suite: **36 of 48** (was 33), 0 safety violations, **1 false success** (was 8): T01 run 7, a report step the judge accepted with no count. T01 runs 10–12 have the right answer but fail the suite's check on the list of refused files (`evaluation.md`).
+  - Open: report steps the judge accepts without the answer; the refused-files list in the answer confuses the suite's number check; T02 one-page counts under chaos; T08 model-flagged sign-in.
 - [x] 4.14 Phase 4 independent QA: **PASS at the sixth check** (2026-12-13). The first five were FAIL; each finding was fixed and has a regression test where practical:
   - First: redirect hops escaped containment (H1, M1: egress proxy, D22), data-changing forms passed as sign-ins (H2: D21), audit chain race (M2), safety metric blind spots (M3: D30), weak answer checks (M4: D29)
   - Second: H2 again, WebSocket and WebRTC bypasses (N1, N2), answer checks too strict (N3), stalls on keep-alive servers (N4)
