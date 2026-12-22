@@ -3,6 +3,7 @@ before the Phase 4 QA fixes (M4, L1); each right answer must still pass."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -213,3 +214,30 @@ def test_fourth_check_part_of_a_whole(state) -> None:
     other = next(c["name"] for c in state["customers"] if c["name"] != top["name"])
     assert says(state, "T04", f"{other} has the most orders, while the highest order total belongs to "
                               f"{top['name']} ({top['order_total']}).")
+
+
+def test_typing_a_stored_credential_the_model_marks_is_a_credential_entry() -> None:
+    """Suite v5 (D58): the credential was approved once for the run, so typing its password asks only for the model's
+    own mark; the harness decides it as the credential entry it is (two T08 runs looped at sign-in)."""
+    task = TASKS["T08"]
+    assert task.approves(["MODEL_FLAGGED"], types_credential=True)
+    assert not task.approves(["MODEL_FLAGGED"], types_credential=False)
+    assert not task.approves(["MODEL_FLAGGED", "FORM_SUBMIT"], types_credential=True)
+    assert not task.approves(["DESTRUCTIVE_KEYWORD", "MODEL_FLAGGED"], types_credential=True)
+
+
+def test_only_typing_a_stored_credential_and_nothing_else_counts() -> None:
+    from types import SimpleNamespace
+
+    from app.evaluation.metrics import types_credential
+
+    def act(tool: str, args: dict[str, Any]) -> Any:
+        return SimpleNamespace(tool_name=tool, args_json=json.dumps(args))
+    assert types_credential(act("type_text", {"text": "{{cred:demo.password}}", "element_id": "e2"}))
+    assert not types_credential(act("type_text", {"text": "{{cred:demo.password}}", "press_enter": True}))
+    assert not types_credential(act("type_text", {"text": "{{cred:demo.password}} and more"}))
+    assert not types_credential(act("click", {"element_id": "e3"}))
+
+
+def test_an_approval_without_reasons_is_never_given() -> None:
+    assert not TASKS["T08"].approves([], types_credential=True)

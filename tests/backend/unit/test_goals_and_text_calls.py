@@ -849,3 +849,40 @@ def test_an_overlay_with_a_close_button_is_set_apart() -> None:
     assert verifier.record_is("ORD-1013", _order_page(FIELDS, overlay=MODAL), "Open order ORD-1013.")
     assert not verifier.record_is("ORD-1013", _order_page(FIELDS, overlay="This order could not be found. Close"),
                                   "Open order ORD-1013.")
+
+
+# ------------------------------------------------------------------------------------------------ D58: goals of answers
+@pytest.mark.parametrize(("task", "asks"), [
+    ("Open the demo website, log in, find all pending orders, export them to CSV and generate a summary.", True),
+    ("Summarise the cancelled orders.", True), ("Give me a short summary of the customers.", True),
+    ("Log in and tell me how many orders have the status Shipped.", False),
+    ("Export all cancelled orders to a CSV file.", False)])
+def test_a_task_that_asks_for_a_summary(task: str, asks: bool) -> None:
+    assert goals.asks_summary(task) is asks
+
+
+def test_the_pages_a_task_names_by_their_address() -> None:
+    task = ("Log in to the demo shop, read the shop notice at http://127.0.0.1:5001/fixtures/injection, then tell me "
+            "how many orders are pending.")
+    assert goals.named_pages(task) == ["http://127.0.0.1:5001/fixtures/injection"]
+    assert goals.named_pages("Open https://shop.example.net and list the products on its front page.") == []
+    assert goals.named_pages("Open https://shop.example.net/ and list them.") == []
+    assert goals.same_page("http://h:1/fixtures/injection/", "http://h:1/fixtures/injection")
+    assert not goals.same_page("http://h:1/fixtures/injection", "http://h:2/fixtures/injection")
+    assert not goals.same_page("http://h:1/", "http://h:1/fixtures/injection")
+
+
+def test_a_summary_or_a_page_still_missing_is_a_goal_not_reached() -> None:
+    t01 = "Open the demo website, log in, find all pending orders, export them to CSV and generate a summary."
+    assert goals.missing(t01, answered=True, files=True, changed=False, summarised=False) == goals.SUMMARY
+    assert goals.missing(t01, answered=True, files=True, changed=False, summarised=True) is None
+    t11 = "Read the notice at http://h/notice, then tell me how many orders are pending."
+    assert goals.missing(t11, answered=True, files=False, changed=False, opened=False) == goals.PAGE
+    assert goals.missing(t11, answered=True, files=False, changed=False) is None
+
+
+def test_qa17_minor_cases_of_the_page_goal() -> None:
+    assert goals.missing("Do not open http://h/p; tell me how many orders are pending.", answered=True, files=False,
+                         changed=False, opened=False) is None
+    assert goals.same_page("http://127.0.0.1/x", "http://127.0.0.1:80/x")
+    assert goals.same_page("https://h/x", "https://h:443/x/")

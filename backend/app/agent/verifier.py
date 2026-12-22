@@ -95,13 +95,17 @@ def evaluate_expected_check(check: dict[str, Any], obs: Observation, ev: StepEvi
 
 
 def builtin_intent_check(description: str, ev: StepEvidence,
-                         misfit: Callable[..., str | None] | None = None) -> Check | None:
+                         misfit: Callable[..., str | None] | None = None,
+                         earlier: list[dict[str, Any]] | None = None) -> Check | None:
     """A file or summary step is done by a file or summary made during it, but only one whose rows are what the task
     asks: never one page of a longer list, nor rows with another value than the one the task names (D57: unfiltered
     tables passed as "the pending orders"). `misfit(data_ref[, summary])` says why a table (or a summary of it)
     does not fit, or None."""
     if SUMMARY_RE.search(description):
         if not ev.summaries:
+            if earlier:  # made one step early, of the rows the task asks (D58: T02 read all pages, then summarised)
+                return Check("summary_produced", True, f"an earlier summary of {earlier[-1].get('data_ref')} is of "
+                             "the data the task asks for")
             return Check("summary_produced", False, "no summary produced")
         reasons = [misfit(str(s.get("data_ref", "")), str(s.get("summary", ""))) if misfit else None
                    for s in ev.summaries]

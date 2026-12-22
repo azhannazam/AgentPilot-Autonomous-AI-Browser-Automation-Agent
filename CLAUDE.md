@@ -22,6 +22,6 @@
 ## Where things are
 
 - Progress, test results, known issues: `docs/implementation-plan.md`
-- Design and numbered decisions (D1–D57): `docs/technical-design.md`
+- Design and numbered decisions (D1–D58): `docs/technical-design.md`
 - Safety model and known limits: `docs/safety.md`
 - Evaluation suite and results: `docs/evaluation.md`, `evaluation/results/`

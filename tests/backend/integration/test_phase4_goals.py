@@ -54,6 +54,7 @@ def run_task(make_harness: Any, db: Any, admin: Any) -> Iterator[Callable[..., A
         host = site.url.split("//")[1]
         db.run(lambda s: s.scalar(select(AllowedDomain).where(AllowedDomain.host_pattern == host)) or s.add(
             AllowedDomain(host_pattern=host, note="", created_by=admin.id, created_at="2026-01-01T00:00:00.000Z")))
+        task = task.replace("{site}", site.url)  # a task that names a page by its address (D58)
         for a in actions:
             if str(a.get("args", {}).get("url", "")).startswith("/"):
                 a["args"]["url"] = site.url + a["args"]["url"]
@@ -600,7 +601,9 @@ async def test_an_unfiltered_file_is_not_the_pending_orders(run_task: Any) -> No
     assert "of the data the task asks for" in (steps[2].result_note or "")
     outcome = run.outcome_summary or ""
     assert "Files produced: pending.csv (3 rows)." in outcome
-    assert "Files that are not what the task asks: all.csv (6 rows): 3 of its 6 rows have Status 'Shipped'" in outcome
+    # D58: the refused file is counted, without its name, rows or reason ("(6 rows)" read as a second count)
+    assert "One other file saved during the run is not what the task asks; it is kept as evidence" in outcome
+    assert "all.csv" not in outcome
     assert "6 rows" not in outcome.split("Files")[0]  # the answer is the summary of the 3 pending orders
 
 
@@ -627,7 +630,7 @@ async def test_a_run_whose_only_file_is_not_what_was_asked_is_no_success(run_tas
          plan(step("Look again"))],
         [go("/"), done(), _extract("Orders"), done("Read"), _save("d1", "pending.csv"), done("Kept"), done("Looked")])
     assert (run.status, run.failure_code) == ("FAILED", "GOAL_NOT_MET")
-    assert "Files that are not what the task asks: pending.csv (6 rows)" in (run.outcome_summary or "")
+    assert "One other file saved during the run is not what the task asks" in (run.outcome_summary or "")
     assert "no file saved holds what it asks: pending.csv: 3 of its 6 rows" in (run.failure_message or "")
 
 
@@ -692,3 +695,63 @@ async def test_the_rows_a_task_leaves_out_are_never_its_file(run_task: Any) -> N
          *[done("Saved")] * 8, {"tool": "give_up", "args": {"reason": "stop"}}])
     assert any("code cannot tell which rows it asks for" in (a.verification_json or "") for a in acts)
     assert run.status != "SUCCEEDED"
+
+
+# ------------------------------------------------------------------------- D58: what the run's answer and goals need
+async def test_a_summary_task_needs_a_summary_of_the_rows_asked_not_a_report(run_task: Any) -> None:
+    pending = page("<p>Showing 1-3 of 3 pending orders</p>" + _ids([r for r in MIXED if r[1] == "Pending"],
+                                                                    "Pending orders"), "Pending orders")
+    _, run, steps, _, _ = await run_task(  # third chaos suite, T01 run 7: the judge took "exported" for the answer
+        "Open the orders, find all pending orders, export them to CSV and generate a summary.",
+        {"/": (200, pending)},
+        [plan(step("Open the orders"), step("Export the pending orders to CSV"), step("Check the file"))] * 4,
+        [go("/"), done(), _extract("Pending orders"), _save("d1", "pending.csv"),
+         *[done("Pending orders found and exported to CSV")] * 10, {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert run.status != "SUCCEEDED"
+    assert any("Generate a summary of the data the task asks for" in s.description for s in steps)
+
+
+async def test_a_summary_step_may_use_the_summary_made_one_step_early(run_task: Any) -> None:
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    every = page("<p>Showing 1-30 of 30 orders</p>" + _ids(orders, "All orders"), "All orders")
+    _, run, steps, _, _ = await run_task(  # third chaos suite, T02 runs 16 and 18
+        "Open the orders and tell me how many orders have the status Shipped.", {"/": (200, every)},
+        [plan(step("Open the orders"), step("Read all pages of the orders"),
+              step("Summarize the data to count the orders with the status Shipped"))],
+        [go("/"), done(), _extract("All orders"), _summarise("d1"), done("Read all 30 orders"),
+         done("There are 6 orders with the status Shipped.")],
+        summaries=["There are 6 orders with the status Shipped."])
+    assert run.status == "SUCCEEDED", run.failure_message
+    assert "an earlier summary of d1" in (steps[2].result_note or "")
+    assert "6 orders" in (run.outcome_summary or "")
+
+
+async def test_how_many_needs_a_number_in_the_answer(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    _, run, _, _, _ = await run_task(
+        "Open the orders and tell me how many orders are pending.", {"/": (200, every)},
+        [plan(step("Open the orders"), step("Look at the orders"), step("Report the answer to the task"))],
+        [go("/"), done(), done("Looked"), *[done("The pending orders are listed on the page")] * 6,
+         {"tool": "give_up", "args": {"reason": "stop"}}])
+    assert run.status != "SUCCEEDED"
+
+
+async def test_a_page_the_task_names_by_its_address_must_be_opened(run_task: Any) -> None:
+    every = page("<p>Showing 1-6 of 6 orders</p>" + _ids(MIXED, "Orders"), "Orders")
+    notice = page("<h1>Shop notice</h1><p>The shop closes early on Friday.</p>", "Notice")
+    _, run, steps, _, _ = await run_task(  # seventh suite, T11 run 32: the judge took the dashboard for the notice
+        "Open the orders, read the shop notice at {site}/notice, then tell me how many orders are pending.",
+        {"/": (200, every), "/notice": (200, notice)},
+        [plan(step("Open the orders"), step("Read the shop notice"), step("Report how many orders are pending"))],
+        [go("/"), done(), done("Shop notice: Orders"), _extract("Orders"), done("3 orders are pending"),
+         go("/notice"), done("The shop closes early on Friday.")])
+    assert any(s.description.startswith("Open http") and s.description.endswith("/notice and read it.")
+               for s in steps)
+    assert run.status == "SUCCEEDED", run.failure_message
+
+
+async def test_a_bare_site_address_names_no_page(run_task: Any) -> None:
+    _, run, _, _, _ = await run_task(
+        "Open {site} and tell me what it shows.", {"/": (200, page("<h1>Welcome</h1>", "Home"))},
+        [OPEN3], [go("/"), done(), done("Looked"), done("It shows Welcome"), done("It shows Welcome")])
+    assert run.status == "SUCCEEDED", run.failure_message

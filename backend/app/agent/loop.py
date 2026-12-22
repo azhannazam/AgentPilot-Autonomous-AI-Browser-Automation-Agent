@@ -429,13 +429,26 @@ class AgentLoop:
                                   "Credentials) and run the task again.", code="AUTH_FAILED")
         # Without an answer or an error the request may well have worked: in doubt nothing is missing.
         changed = any((r["status"] or 0) < 400 and not r.get("failed") for r in ctx.changes)
-        goal = goals.missing(ctx.instruction, answered=bool(self._fitting_summaries(ctx) or ctx.answers),
+        fitting = self._fitting_summaries(ctx)
+        answered = bool(fitting or ctx.answers)
+        if goals.asks_how_many(ctx.instruction) and not fitting:  # "how many" asks a number (D58)
+            answered = any(re.search(r"\d", text) for _, text in ctx.answers)
+        # A page the task names by its address, on a site the run reached, must have been opened (D58: the judge
+        # accepted "Read the shop notice" from the dashboard).
+        visited = ctx.session.visited if ctx.session is not None else []
+        unopened = [u for u in goals.named_pages(ctx.instruction) if host_of(u) in ctx.visited_hosts
+                    and not any(goals.same_page(v, u) for v in visited)]
+        goal = goals.missing(ctx.instruction, answered=answered,
                              # only a file of the rows the task asks counts (D57)
                              files=any(not self._misfit(ctx, f.get("data_ref")) for f in ctx.files),
-                             changed=changed)
+                             changed=changed, summarised=bool(fitting) or not ctx.datasets, opened=not unopened)
         if goal is None:
             return False
+        if goal == goals.ANSWER and goals.asks_summary(ctx.instruction) and ctx.datasets and not fitting:
+            goal = goals.SUMMARY  # the answer a summary task asks is a summary of the data it read (D58)
         message = goals.MESSAGES[goal]
+        if goal == goals.PAGE:
+            message = f"The task names a page to read, but the run never opened it: {unopened[0]}."
         wrong = [(f["name"], why) for f in ctx.files for why in [self._misfit(ctx, f.get("data_ref"))] if why]
         if goal == goals.FILE and wrong:  # files were saved, but none holds what the task asks (D57)
             message = (f"The task asks for a file, but no file saved holds what it asks: {wrong[-1][0]}: "
@@ -443,9 +456,14 @@ class AgentLoop:
         if goal in ctx.extensions:
             raise FatalAgentError(message, code="GOAL_NOT_MET")
         ctx.extensions.add(goal)
-        if goal == goals.ANSWER:
-            report = planner.PlanResult(kind="plan", understanding=message, steps=[planner.StepSpec(
-                "Report the answer to the task.", "The evidence states the information that the task asks for.")])
+        one = {goals.ANSWER: ("Report the answer to the task.",
+                              "The evidence states the information that the task asks for."),
+               goals.SUMMARY: ("Generate a summary of the data the task asks for with summarise_data.",
+                               "A summary of the rows the task asks for exists."),
+               goals.PAGE: (f"Open {unopened[0]} and read it." if unopened else "",
+                            "The page the task names is open and its text is read.")}.get(goal)
+        if one:
+            report = planner.PlanResult(kind="plan", understanding=message, steps=[planner.StepSpec(*one)])
             self._store_plan(ctx.run_id, report, "REPLAN", message)
             return True
         if self._run(ctx.run_id).replan_count >= int(ctx.limits["max_replans_per_run"]):
@@ -1164,7 +1182,8 @@ class AgentLoop:
                             no_data: bool, data_read: str) -> verifier.StepVerdict:
         assert ctx.session is not None
         builtin = None if no_data else verifier.builtin_intent_check(
-            step.description, ctx.evidence, lambda ref, summary=None: self._misfit(ctx, ref, summary))
+            step.description, ctx.evidence, lambda ref, summary=None: self._misfit(ctx, ref, summary),
+            earlier=self._fitting_summaries(ctx))
         if builtin is not None:
             return verifier.StepVerdict(met=builtin.passed, method="builtin", checks=[builtin],
                                         reason=builtin.detail)
@@ -1515,13 +1534,16 @@ class AgentLoop:
             return f"{f['name']}" + (f" ({f['rows']} rows)" if f.get("rows") is not None else "")
 
         wrong = {f["artifact_id"]: why for f in ctx.files for why in [self._misfit(ctx, f.get("data_ref"))] if why}
-        files = [f for f in ctx.files if f["artifact_id"] not in wrong]
+        files = list(dict.fromkeys(named(f) for f in ctx.files if f["artifact_id"] not in wrong))
         if files:
-            parts.append("Files produced: " + ", ".join(named(f) for f in files) + ".")
+            parts.append("Files produced: " + ", ".join(files) + ".")
         if wrong:  # kept as evidence, never passed off as a result (D57)
-            parts.append("Files that are not what the task asks: " + "; ".join(
-                f"{named(f)}: {wrong[f['artifact_id']].split('. ')[0]}" for f in ctx.files
-                if f["artifact_id"] in wrong) + ".")
+            # Without names, row counts or reasons (D58): "pending_orders.csv (30 rows)" in the answer read as a
+            # second count of the pending orders. The steps and the run's files name each one and say why.
+            n = len(wrong)
+            count = {1: "One other file", 2: "Two other files", 3: "Three other files"}.get(n, f"{n} other files")
+            parts.append(f"{count} saved during the run {'is' if n == 1 else 'are'} not what the task asks; "
+                         f"{'it is' if n == 1 else 'they are'} kept as evidence, and the steps say why.")
         return " ".join(parts) or None
 
 

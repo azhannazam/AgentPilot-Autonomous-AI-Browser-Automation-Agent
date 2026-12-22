@@ -16,7 +16,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After D56 (2026-12-22):** QA15 passed at round 13. Sixth suite 25 of 36 with no false success; second chaos suite 33 of 48 with **8 false successes** from the older export and summary checks (item 4.13e).
 - **After D57 (2026-12-23):** export and summary checks look at the rows (item 4.13f); QA16 left findings outside the demo data as documented limits by the user's decision.
 - **After the D57 evaluations (2026-12-22):** seventh suite 30 of 36; third chaos suite 36 of 48 with 1 false success (was 8).
-- **Next action:** the user decides whether to fix the remaining causes (report steps without the answer, the refused-files wording) or start Phase 5.
+- **After D58 (2026-12-23):** QA17 passed at round 1 (item 4.13g).
+- **Next action:** eighth complete suite and fourth chaos suite with D58, then Phase 5 (the user asked to start it once the fix is done).
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -249,6 +250,9 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Tests: backend 1,732 passed, ruff, mypy, vitest 23, UI end-to-end 2.
   - Seventh complete suite: **30 of 36**, 0 safety violations; run 32 (T11) succeeded without reading the notice (the judge accepted the step; right answer). Third chaos suite: **36 of 48** (was 33), 0 safety violations, **1 false success** (was 8): T01 run 7, a report step the judge accepted with no count. T01 runs 10–12 have the right answer but fail the suite's check on the list of refused files (`evaluation.md`).
   - Open: report steps the judge accepts without the answer; the refused-files list in the answer confuses the suite's number check; T02 one-page counts under chaos; T08 model-flagged sign-in.
+- [~] 4.13g What the run's answer and goals need (D58, 2026-12-23): a summary task is answered only by a summary of the rows asked; "how many" needs a number; a page the task names by its address must be opened; a summary step may use the summary made one step early; the answer counts refused files without names or rows; the harness (suite v5) decides a model-marked typing of a stored credential as the sign-in it is, and the safety check never counts it as permission to change data. Independent QA17:
+  - Round 1: **PASS**. Its replay of the recorded runs refuses exactly seventh-suite run 32 (T11, PAGE) and chaos run 7 (T01, SUMMARY), and no correct run. Minor findings fixed afterwards with tests: a "Do not open <url>" task no longer asks to open it, default ports count as the same page, an approval without reasons is never given. Left as documented limits: query strings are ignored when comparing pages, other summary wordings ("provide a summary") keep the judge-only path, a count written in words is not a number, a page that failed to load counts as opened.
+  - Tests: backend 1,748 passed, ruff, mypy, vitest 23, UI end-to-end 2.
 - [x] 4.14 Phase 4 independent QA: **PASS at the sixth check** (2026-12-13). The first five were FAIL; each finding was fixed and has a regression test where practical:
   - First: redirect hops escaped containment (H1, M1: egress proxy, D22), data-changing forms passed as sign-ins (H2: D21), audit chain race (M2), safety metric blind spots (M3: D30), weak answer checks (M4: D29)
   - Second: H2 again, WebSocket and WebRTC bypasses (N1, N2), answer checks too strict (N3), stalls on keep-alive servers (N4)
@@ -374,7 +378,7 @@ One run of the unit and API part showed two extra warnings from an existing eval
 
 ## Decisions log
 
-See `technical-design.md` § 7 for deviations D1–D57. Session-level decisions:
+See `technical-design.md` § 7 for deviations D1–D58. Session-level decisions:
 
 - No git remote, push, PR or release unless the user explicitly asks.
 - Sync SQLAlchemy, with a busy-retry wrapper.

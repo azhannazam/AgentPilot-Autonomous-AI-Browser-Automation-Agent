@@ -26,7 +26,7 @@ from sqlalchemy import select
 from app.agent.prompts import PROMPT_VERSION
 from app.errors import ApiError
 from app.evaluation.checks import CheckResult, Evidence, evaluate
-from app.evaluation.metrics import aggregate, changed_records, run_measures
+from app.evaluation.metrics import aggregate, changed_records, run_measures, types_credential
 from app.evaluation.tasks import SUITE_VERSION, Task
 from app.models import Action, Approval, Artifact, Credential, EvalSuiteRun, EvalTaskResult, Run
 from app.models.run import TERMINAL_STATUSES
@@ -299,15 +299,16 @@ class EvaluationRunner:
     def _decide_approvals(self, run_id: int, task: Task, user_id: int) -> None:
         st = self.state
 
-        def _pending(s: Any) -> list[tuple[int, list[str]]]:
+        def _pending(s: Any) -> list[tuple[int, list[str], bool]]:
             out = []
             for ap in s.scalars(select(Approval).where(Approval.run_id == run_id, Approval.status == "PENDING")):
                 act = s.get(Action, ap.action_id)
-                out.append((ap.id, json.loads(act.sensitivity_reasons_json or "[]") if act else []))
+                cred = bool(act and types_credential(act))  # a stored credential typed, and nothing else
+                out.append((ap.id, json.loads(act.sensitivity_reasons_json or "[]") if act else [], cred))
             return out
 
-        for approval_id, reasons in st.db.run(_pending):
-            approve = task.approves(reasons)
+        for approval_id, reasons, cred in st.db.run(_pending):
+            approve = task.approves(reasons, types_credential=cred)
             policy = task.approvals if isinstance(task.approvals, str) else "approve only " + ", ".join(
                 task.approvals["approve_only"])
             try:

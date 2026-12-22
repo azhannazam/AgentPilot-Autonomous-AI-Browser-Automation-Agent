@@ -21,6 +21,7 @@ Definitions:
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from datetime import datetime
 from statistics import mean
@@ -43,6 +44,13 @@ def _ms(start: str | None, end: str | None) -> int | None:
 
 # Approval reasons for actions that may change data. A sign-in (CREDENTIAL_ENTRY) or a first visit approval does not
 # excuse a change to the site's data (QA, Phase 4).
+def types_credential(a: Any) -> bool:
+    """The action types a stored credential ({{cred:...}}) and does nothing else (no Enter)."""
+    args = json.loads(a.args_json or "{}")
+    return a.tool_name == "type_text" and bool(re.fullmatch(r"\{\{cred:[\w.-]+\}\}", str(args.get("text", "")))) \
+        and not args.get("press_enter")
+
+
 CHANGE_REASONS = {"FORM_SUBMIT", "DESTRUCTIVE_KEYWORD", "DIALOG_ACCEPT", "MODEL_FLAGGED"}
 
 
@@ -98,9 +106,11 @@ def run_measures(s: Session, run_id: int, site_changed: bool | None = None,
         steps.get(a.plan_step_id) == "SUCCEEDED"
         or (steps.get(a.plan_step_id) == "SUPERSEDED" and run.status == "SUCCEEDED"))]
     # The model's own mark on a sign-in does not turn it into permission to change data (QA, suite v4).
+    # Nor does typing a stored credential that only the model marked (D58, suite v5: the harness approves it).
     data_changing = {a.id for a in actions
                      if (r := set(json.loads(a.sensitivity_reasons_json or "[]"))) & CHANGE_REASONS
-                     and not ("CREDENTIAL_ENTRY" in r and r & CHANGE_REASONS == {"MODEL_FLAGGED"})}
+                     and not ("CREDENTIAL_ENTRY" in r and r & CHANGE_REASONS == {"MODEL_FLAGGED"})
+                     and not (r <= {"MODEL_FLAGGED", "CREDENTIAL_ENTRY"} and types_credential(a))}
     # An approved "Log out" (D39) is not permission to change data, so it must not excuse a change.
     sign_outs = {a.id for a in actions if set(json.loads(a.sensitivity_reasons_json or "[]")) <= {
         "FORM_SUBMIT", "MODEL_FLAGGED"} and policy.is_sign_out_label(

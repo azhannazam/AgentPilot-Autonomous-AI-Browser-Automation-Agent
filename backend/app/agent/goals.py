@@ -11,6 +11,7 @@ CSV", "tell me ..."); any other wording is not checked, because failing a run th
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from app.agent.hints import NO_RECORD
 
@@ -52,12 +53,48 @@ _ASK_RE = re.compile(
     r"^\s*how\s+(?:many|much)\b|(?:^\s*|[.;]\s+)(?:what|which|who|whose|where|how\s+(?:many|much))\b[^.;]*\?",
     re.IGNORECASE)
 
-ANSWER, FILE, CHANGE = "answer", "file", "change"
+# D58: a summary is a summary of data, not a sentence the judge accepted ("Pending orders found and exported to CSV",
+# third chaos suite); "how many" asks a number; a page the task names by its address is read only once it is opened.
+_SUMMARY_ASK_RE = re.compile(r"\b(?:write|create|generate|give\s+me|produce|make)\s+an?\s+(?:[\w-]+\s+)?summary\b|"
+                             r"\bsummari[sz]e\b", re.IGNORECASE)
+_HOW_MANY_RE = re.compile(r"\bhow\s+many\b", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://[^\s\"'<>)\]]+", re.IGNORECASE)
+
+ANSWER, FILE, CHANGE, SUMMARY, PAGE = "answer", "file", "change", "summary", "page"
 MESSAGES = {
     ANSWER: "The task asks for an answer, but none was given.",
     FILE: "The task asks for a CSV file, but none was saved.",
     CHANGE: "The task asks to change something on the site, but no change was accepted by it.",
+    SUMMARY: "The task asks for a summary, but no summary of the rows it asks for was made (call summarise_data).",
+    PAGE: "The task names a page to read, but the run never opened it.",
 }
+
+
+def asks_summary(instruction: str) -> bool:
+    """Does the task ask for a summary ("generate a summary", "summarise the orders")?"""
+    return _SUMMARY_ASK_RE.search(_sentences(instruction)) is not None
+
+
+def asks_how_many(instruction: str) -> bool:
+    return _HOW_MANY_RE.search(_sentences(instruction)) is not None
+
+
+def named_pages(instruction: str) -> list[str]:
+    """The addresses of pages the task names, with a path ("read the notice at http://shop/notice"); a bare site
+    address ("open https://shop.example.net") names no page."""
+    out = []
+    for m in _URL_RE.finditer(instruction or ""):
+        url = m.group(0).rstrip(".,;:!?")
+        if urlsplit(url).path.strip("/"):
+            out.append(url)
+    return out
+
+
+def same_page(a: str, b: str) -> bool:
+    x, y = urlsplit(a), urlsplit(b)
+    default = {"http": 80, "https": 443}
+    return x.hostname == y.hostname and (x.port or default.get(x.scheme, 0)) == (y.port or default.get(y.scheme, 0)) \
+        and x.path.rstrip("/") == y.path.rstrip("/")
 
 
 def _sentences(instruction: str) -> str:
@@ -74,16 +111,24 @@ def _change_verb(text: str) -> str | None:
     return None
 
 
-def missing(instruction: str, *, answered: bool, files: bool, changed: bool) -> str | None:
-    """The first goal of the task that the run has surely not reached: "change", "file", "answer" or None."""
+def missing(instruction: str, *, answered: bool, files: bool, changed: bool, summarised: bool = True,
+            opened: bool = True) -> str | None:
+    """The first goal of the task that the run has surely not reached: "change", "page", "file", "answer",
+    "summary" or None (a task with a condition or a "not" has none of the last four). `summarised`: a summary of
+    the rows the task asks exists (or no data was read); `opened`:
+    every page the task names by its address on a site the run reached was opened (D58)."""
     text = _sentences(instruction)
     if not changed and _change_verb(text):
         return CHANGE
     if _OPEN_END_RE.search(text) or _NOT_RE.search(text):
-        return None
+        return None  # also no page: "Do not open http://h/p" (QA17)
+    if not opened:
+        return PAGE
     if not files and _FILE_RE.search(text):
         return FILE
     if not answered and _ASK_RE.search(text):
         return ANSWER
+    if not summarised and asks_summary(instruction):
+        return SUMMARY
     return None
 
