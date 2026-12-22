@@ -213,8 +213,9 @@
   const headings = Array.from(document.querySelectorAll('h1, h2, h3')).filter(isVisible).map(textOf).filter(Boolean).slice(0, 15);
   const alerts = Array.from(document.querySelectorAll('[role="alert"], [role="status"], .error, .flash'))
     .filter(isVisible).map(textOf).filter(Boolean).slice(0, 10);
-  const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]'))
-    .filter(isVisible).map((d) => accName(d) || textOf(d).slice(0, 80));
+  const dialogEls = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]'))
+    .filter(isVisible);
+  const dialogs = dialogEls.map((d) => accName(d) || textOf(d).slice(0, 80));
   const main = document.querySelector('main') || document.body;
   let h1 = 5381, h2 = 52711;  // a short digest of the whole text: "did the page say anything new?"
   for (const ch of textOf(document.body || main)) {
@@ -231,6 +232,7 @@
     headings,
     alerts: [...new Set(alerts)],
     overlays: dialogs,
+    overlay_texts: dialogEls.map((d) => textOf(d).slice(0, 2000)),  // for code only, never shown to the model
     text_excerpt: textOf(main).slice(0, args.maxText),
     focused: active,
     text_hash: h1.toString(16) + h2.toString(16),

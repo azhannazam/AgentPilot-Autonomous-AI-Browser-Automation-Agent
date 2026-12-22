@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Set
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -367,6 +367,11 @@ def _number(value: Any) -> Decimal | None:
         return None
 
 
+def list_totals(texts: Iterable[str]) -> set[int]:
+    """How many rows the pages say their list has ("Showing 1-5 of 30" -> 30, "18 of 18 customers" -> 18)."""
+    return {int(total) for text in texts for _, _, total, _ in PART_RE.findall(text or "")}
+
+
 def page_parts(texts: Iterable[str]) -> list[tuple[int | None, int, int]]:
     """(first row, rows shown, rows in all) from "Showing 1-10 of 30" lines."""
     out = []
@@ -437,9 +442,18 @@ def from_part_of_data(asked: str, answer: str,
     def where(part: tuple[int | None, int]) -> str:
         return f"the list has {part[1]}" if part[1] else "the list has more pages"
 
-    if COUNT_RE.search(asked) and not {Decimal(c) for c in counts(complete, answer)} & stated:
+    named = f"{answer}\n{asked}"  # a bare "2" counts the value the question names (QA15)
+    if COUNT_RE.search(asked) and not {Decimal(c) for c in counts(complete, named)} & totals:
         for rows, part in stored:
-            if part is not None and not read_all(part[1]) and {Decimal(c) for c in counts([rows], answer)} & stated:
+            # Reading all rows afterwards does not make a count from one page right: the rows read must give it (D56;
+            # the chaos suite: "2" from page one, repeated after all 30 rows were read, which give 15).
+            if part is not None and not (part[1] and Decimal(part[1]) in totals) and \
+                    {Decimal(c) for c in counts([rows], named)} & totals:  # "Two orders" too (QA15)
+                whole = max(complete, key=len, default=[])
+                if len(whole) > len(rows):
+                    return (f"this count comes from the {len(rows)} rows of one page; the {len(whole)} rows read from "
+                            "all pages give another count. Count again in the data with all rows (summarise_data "
+                            "on it) and state that count")
                 return (f"this count comes from the {len(rows)} rows of one page, but {where(part)}. Read all pages "
                         "with extract_table (all_pages: true) and count again")
     # Highest/lowest: the step's words, or the task's when the answer itself claims one ("Priya Patel has the highest
@@ -525,6 +539,213 @@ def _is_slice(part: list[dict[str, str]], whole: list[dict[str, str]]) -> bool:
     """Are the rows of ``part`` a run of rows of ``whole``, as one page of it is?"""
     n = len(part)
     return any(whole[i:i + n] == part for i in range(len(whole) - n + 1))
+
+
+def _named(value: str, text: str) -> bool:
+    return bool(re.search(rf"(?<!\w){re.escape(value.lower())}(?!\w)", text.lower()))
+
+
+# D56 after QA15: a question is narrow enough for code only when every word of it is one of these, a word of a column
+# name of the table, or of the one value it names. "not", "above", "January", "excluding", "their", "list" or any
+# number send it to the judge: the code would not understand them.
+_PLAIN_WORDS = frozenset("""
+    how many number count of the a an with have has having is are was were there tell me find identify determine get
+    report state give show what which who whose from in on extracted extract data table and s
+    highest lowest largest smallest biggest maximum minimum greatest
+    row rows entry entries record records item items result results status value please
+    """.split())
+# Words of a setup clause that hold no condition: signing in and reaching the site.
+_SETUP_WORDS = frozenset("""
+    log logging in on into to sign signing login the a an and then with using use provided given test demo shop site
+    website web store account credentials credential stored saved user open opening go navigate visit page app
+    application portal dashboard
+    """.split())
+# "More than 15", "about 15", "15%", "15+", "it might be ...", "... wait, actually": not that one number (QA15 round 4).
+_HEDGE_RE = re.compile(r"\b(?:more|fewer|less|over|under|above|below|about|around|approximately|roughly|nearly|almost|"
+                       r"least|most|up\s+to|might|maybe|perhaps|possibly|probably|likely|seems?|guess|estimated?|wait|"
+                       r"actually|unsure|unclear|else)\b|%|\d\+", re.IGNORECASE)
+_COUNT_ASKED_RE = re.compile(r"\b(?:how\s+many|number|count)\b", re.IGNORECASE)
+# Words that ask to show something besides a count ("and show the orders", "which", "the extracted data").
+_SHOW_WORDS = frozenset("show give which what who whose extracted extract data table and from in on".split())
+_ID_WORDS = frozenset({"id", "no", "nr", "number", "num", "code", "ref", "key"})
+_EXTREME_WORDS = frozenset("highest lowest largest smallest biggest maximum minimum greatest".split())
+_COUNT_WORDS = frozenset("how many number count".split())
+# What a short answer may say besides the number, the value and the row (QA15 round 5: "may be incomplete", "in
+# January", "EUR", "minus returns" left the judge out).
+_ANSWER_WORDS = frozenset("""
+    there are is were was the a an with have has having of in all total found counted i count number row rows record
+    records entry entries item items result results s highest lowest largest smallest biggest maximum minimum greatest
+    """.split())
+
+
+def _words_of(text: str) -> set[str]:
+    return set(re.findall(r"[^\W_]+", text.lower()))
+
+
+_HIGH_RE = re.compile(r"\b(highest|largest|biggest|most|maximum|max|top|greatest)\b", re.IGNORECASE)
+_NEGATION_RE = re.compile(r"\b(?:not|no|none|except|excluding|excluded|other|others|without|neither|nor)\b|n't\b",
+                          re.IGNORECASE)
+# "Log in to the demo shop with the provided test account and ...", "Open the orders and ...": setup, not the question.
+_SETUP_RE = re.compile(r"^\W*(?:(?:log|sign)\s*(?:in|on)(?:to)?|login|open|go\s+to|navigate\s+to|visit)\b"
+                       r"[^,.;?!]{0,200}?(?:,\s*(?:and\s+|then\s+)?|\s+and\s+(?:then\s+)?|[.;]\s+)", re.IGNORECASE)
+_PAGING_KEYS = frozenset({"page", "p", "sort", "order", "dir", "direction", "per_page", "limit", "offset", "chaos"})
+
+
+_GENERIC_THINGS = frozenset({"row", "entry", "record", "result", "item", "line"})
+_COUNTED_RE = re.compile(r"\b(?:how\s+many|(?:number|count)\s+of|"
+                         r"^\W*count(?!\s+(?:the\s+)?(?:total\s+)?(?:number|count)\b))"
+                         r"\s+(?:the\s+|all\s+)?([a-z]+)(?:\s+([a-z]+))?", re.IGNORECASE)
+_RANKED_THING_RE = re.compile(r"\b(?:which|what)\s+([a-z]+)|\bthe\s+([a-z]+)\s+(?:with|that\s+has|who\s+has|having|"
+                              r"whose)\b", re.IGNORECASE)
+
+
+def _row_kind_is(things: list[tuple[str, ...]], kind: set[str]) -> bool:
+    """Is every thing the question counts or ranks ("orders", "shipped orders", "customer") what one row of the table
+    is, by its first column ("Order ID")? One of its words must be that kind, or a generic one ("rows", "entries").
+    No thing named fits no table."""
+    kind = kind | _GENERIC_THINGS
+    return bool(things) and all(any(w.lower().rstrip("s") in kind for w in thing if w) for thing in things)
+
+
+def _question_sentences(text: str) -> list[str]:
+    """Each line and sentence of a question, after the setup it starts with."""
+    out = []
+    for part in re.split(r"\n+|(?<=[.!?;])\s+", text):
+        while (m := _SETUP_RE.match(part)) is not None and m.end() < len(part):
+            part = part[m.end():]
+        if re.search(r"[^\W_]", part):
+            out.append(part)
+    return out
+
+
+def _question_words(text: str) -> tuple[list[str], list[str]]:
+    """The words of each line and sentence after the setup it starts with, and the words of that setup."""
+    words: list[str] = []
+    setup: list[str] = []
+    for part in re.split(r"\n+|(?<=[.!?])\s+", text):
+        while (m := _SETUP_RE.match(part)) is not None and m.end() < len(part):
+            setup += re.findall(r"[^\W_]+", part[:m.end()].lower())
+            part = part[m.end():]
+        words += re.findall(r"[^\W_]+", part.lower())
+    return words, setup
+
+
+def _filters(source: str) -> list[str]:
+    """The values a list was filtered by in its address (?status=Shipped), not paging or sorting; "all" is none."""
+    # Also after "#": a single-page site filters there ("#/orders?status=Shipped"; QA15 round 3: it raised).
+    query = "&".join(part.split("?", 1)[1] for part in source.split("#") if "?" in part)
+    out = []
+    for pair in query.split("&"):
+        key, _, value = pair.partition("=")
+        value = re.sub(r"%20|\+", " ", value).strip()
+        if value and value.lower() != "all" and key.lower() not in _PAGING_KEYS:
+            out.append(value.lower())
+    return out
+
+
+def backed_by_data(asked: str, answer: str,
+                   datasets: Iterable[tuple[list[dict[str, str]], bool, str]],
+                   task: str = "", changed: bool = False) -> str | None:
+    """Why the answer is exactly what the rows read from all pages give, so that the step is done without the model
+    judge, which refused right answers (D56). Each dataset comes with whether it is known to hold every row of its list
+    (read with all pages to the end, or the page said it shows all) and the address it was read from. Only for a narrow
+    question, in the step and in the task: a count of the rows with the one value it names ("how many orders have the
+    status Shipped"), or the row with the highest (lowest) value of the one numeric column it names ("the customer with
+    the highest order total"), about the kind of row the table holds (its first column), with nothing else in the
+    question (see _PLAIN_WORDS) or in the setup before it (_SETUP_WORDS). The table must hold every row of the list, not
+    be filtered by anything the question does not name, be the largest read with that column, and be read in a run that
+    changed nothing. The answer states that one number, without a negation; for a highest value it names that row and no
+    other, and every column the question names has that row's value in the answer. None in every other case."""
+    if changed or _NEGATION_RE.search(answer) or _HEDGE_RE.search(answer):
+        return None
+    stored = [(rows, whole, source) for rows, whole, source in datasets if rows and isinstance(rows[0], dict)]
+    (asked_words, asked_setup), (task_words, task_setup) = _question_words(asked), _question_words(task)
+    words, setup = [*asked_words, *task_words], [*asked_setup, *task_setup]
+    question = " ".join(words + setup)
+    stated = {n for n in (_number(v) for v in re.findall(r"(?<![\w.])-?[\d,]*\d(?:\.\d+)?", _without_records(answer)))
+              if n is not None}
+    if not stored or len(stated) != 1 or _word_numbers(answer) or any(w.isdigit() for w in words):
+        return None
+    (said,) = stated
+    low_answer = answer.lower()
+    for rows, whole, source in stored:
+        if not whole or not all(isinstance(r, dict) for r in rows):
+            continue
+        headers = [str(c) for c in rows[0]]
+        # The kind of row: "Order ID" -> order, not "id" ("Report the order IDs" asks for more; QA15 round 5).
+        kind = {w.rstrip("s") for w in _words_of(headers[0]) - _ID_WORDS} if headers else set()
+        values = {str(v).strip() for r in rows for v in r.values()}
+        named = {v for v in values if len(v) >= 3 and _number(v) is None and v.lower() in question and
+                 _named(v, question)}
+        # A value names a group of rows ("Shipped", a customer with several orders), never one row ("Is Priya Patel
+        # the customer with the highest total?" made her row the only one compared; QA15 round 6).
+        if any(sum(1 for r in rows if v in {str(c).strip() for c in r.values()}) < 2 for v in named):
+            continue
+        named_words = {w for v in named for w in _words_of(v)}
+        headers_words = {w for h in headers for w in _words_of(h)}
+        # The setup before the question may hold a condition too ("Open the orders of Farid Rossi and ..."): only
+        # sign-in and site words, never a value of the table (QA15).
+        value_words = {w for v in values if len(v) >= 3 for w in _words_of(v)}
+        setup_ok = all(w in _SETUP_WORDS or ((w in _PLAIN_WORDS or w in headers_words or w.rstrip("s") in kind) and
+                                             w not in value_words) for w in setup)
+        if not setup_ok or any(not _named(f, question) for f in _filters(source)):
+            continue
+
+        def largest(column: str, rows: list[dict[str, str]] = rows) -> bool:
+            return not any(len(o) > len(rows) and column in o[0] for o, _, _ in stored)
+
+        def only(text_words: list[str], allowed: Set[str]) -> bool:  # every word allowed, singular or plural
+            return all(w in allowed or w.rstrip("s") in allowed or w.isdigit() for w in text_words)
+
+        answer_words = re.findall(r"[^\W_]+", _without_records(low_answer))
+        if COUNT_RE.search(asked) or COUNT_RE.search(task):
+            cells = {(c, str(v).strip()) for r in rows for c, v in r.items() if str(v).strip() in named}
+            if len(named) != 1 or len({c for c, _ in cells}) != 1:
+                continue
+            column, value = next(iter(cells))
+            # The question names nothing but the rows to count: no other column, no highest (QA15 round 5), and each of
+            # its sentences asks for the count ("... Show me the orders." asks for more; round 6).
+            if not all(_COUNT_ASKED_RE.search(s) for text in (asked, task) for s in _question_sentences(text)):
+                continue
+            asks = (_PLAIN_WORDS - _EXTREME_WORDS - _SHOW_WORDS) | kind | named_words | _words_of(column)
+            says = _ANSWER_WORDS | kind | named_words | _words_of(column)
+            n = sum(1 for r in rows if str(r.get(column, "")).strip() == value)
+            things = [m.groups() for text in (asked, task) for m in _COUNTED_RE.finditer(text)]
+            if said == n and only(words, asks) and only(answer_words, says) and \
+                    not re.search(r"[$\u20ac\u00a3]\s*\d", answer) and _named(value, low_answer) and \
+                    largest(column) and _row_kind_is(things, kind):
+                return f"{n} of all {len(rows)} rows that were read have {column} {value}"
+            continue
+        if not EXTREME_RE.search(question) or _RANKED_RE.search(question):
+            continue
+        low, high = bool(_LOW_RE.search(question)), bool(_HIGH_RE.search(question))
+        named_headers = [h for h in headers if _named(h, question)]
+        columns = [h for h in named_headers if all(_number(r.get(h)) is not None for r in rows)]
+        things = [(a or b,) for text in (asked, task) for a, b in _RANKED_THING_RE.findall(text)]
+        if any(w.lower().endswith("s") and w.lower().rstrip("s") in kind for (w,) in things):
+            continue  # "the customers with the highest totals" may ask for several rows (QA15 round 7)
+        if low == high or len(columns) != 1 or len(named) > 1 or not _row_kind_is(things, kind) or \
+                (_HIGH_RE if low else _LOW_RE).search(answer) or not largest(columns[0]):
+            continue
+        column = columns[0]
+        names = [h for h in headers if h.strip().lower() == "name" or h.strip().lower().endswith(" name")]
+        asks = (_PLAIN_WORDS - _COUNT_WORDS) | kind | named_words | _words_of(column) | \
+            {w for h in names for w in _words_of(h)}
+        if not only(words, asks):
+            continue  # another column ("emails", "customer IDs") or a count asked too: the judge decides
+        asked_rows = [r for r in rows if not named or named & {str(c).strip() for c in r.values()}]
+        best = _extreme(asked_rows, column, low)
+        holders = [r for r in asked_rows if _number(r[column]) == best]
+        if best is None or said != best or len(holders) != 1 or not _names_row(holders[0], answer) or \
+                any(_names_row(r, answer) for r in rows if r is not holders[0]):
+            continue
+        says = _ANSWER_WORDS | kind | _words_of(column) | {w for v in holders[0].values() for w in _words_of(str(v))}
+        if only(answer_words, says) and all(str(holders[0][h]).strip().lower() in low_answer or
+                                            _number(holders[0][h]) == best for h in [*names, column]
+                                            if _named(h, question)):
+            return (f"{best} is the {'lowest' if low else 'highest'} {column} of all {len(asked_rows)} rows that "
+                    "were read, in the row the answer names")
+    return None
 
 
 def typed_note(element_id: str, after: Observation) -> str | None:

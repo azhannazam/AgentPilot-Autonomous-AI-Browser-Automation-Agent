@@ -467,3 +467,104 @@ async def test_a_run_stopped_by_a_loop_after_a_refused_sign_in_is_auth_failed(ru
         [plan(step("Open the site"), step("Sign in"), step("Open the orders"))] * 4,
         [go("/"), done(), *wrong, *[again] * 12])
     assert (run.status, run.failure_code) == ("FAILED", "AUTH_FAILED")
+
+
+# D56: the model judge refused right answers in the chaos suite. Here it refuses everything after the first step: what
+# the rows read give exactly, and a record that is open, are decided in code; a count from one page never is.
+REFUSE = [{"met": True, "reason": "ok"}] + [{"met": False, "reason": "not shown"}] * 20
+
+
+def _ids(rows: list[tuple[str, str, str]], label: str) -> str:
+    body = "".join(f"<tr><td>{o}</td><td>{s}</td><td>{t}</td></tr>" for o, s, t in rows)
+    return (f"<table aria-label='{label}'><thead><tr><th>Order ID</th><th>Status</th><th>Total</th></tr></thead>"
+            f"<tbody>{body}</tbody></table>")
+
+
+def _extract(name: str, all_pages: bool = False) -> dict[str, Any]:
+    return {"tool": "extract_table", "args": {"element_id": el("table", name), "all_pages": all_pages}, "keep": True}
+
+
+async def test_a_count_that_all_rows_give_is_done_without_the_judge(run_task: Any) -> None:
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    first = page("<p>Showing 1-10 of 30 orders</p>" + _ids(orders[:10], "Orders"), "Orders")
+    every = page("<p>Showing 1-30 of 30 orders</p>" + _ids(orders, "All orders"), "All orders")
+    _, run, steps, acts, _ = await run_task(
+        "Open the orders and tell me how many orders are shipped.", {"/": (200, first), "/all": (200, every)},
+        [plan(step("Open the orders"), step("Count the shipped orders"), step("Report the count"))],
+        [go("/"), done(), _extract("Orders"), done("2 orders are shipped"), go("/all"), _extract("All orders"),
+         done("6 orders are shipped"), done("6 orders are shipped")], verify=REFUSE)
+    claims = [a.verification_json or "" for a in acts if a.tool_name == "step_done"]
+    assert "whole_count" in claims[1] and "answer_in_data" in claims[2]
+    assert run.status == "SUCCEEDED" and "6" in (run.outcome_summary or "")
+    assert (steps[1].result_note or "").startswith("data_check")
+
+
+async def test_the_highest_value_that_all_rows_give_is_done_without_the_judge(run_task: Any) -> None:
+    rows = "".join(f"<tr><td>C-{i}</td><td>{n}</td><td>{t}</td></tr>" for i, (n, t) in enumerate(
+        [("Ava Archer", "1200.00"), ("Chloe Okafor", "2384.22"), ("Rosa Lopez", "1108.73")]))
+    table = ("<table aria-label=Customers><thead><tr><th>Customer ID</th><th>Name</th><th>Order total</th></tr>"
+             f"</thead><tbody>{rows}</tbody></table>")
+    _, run, _, _, _ = await run_task(
+        "Open the site and find the customer with the highest order total. Report the name and order total.",
+        {"/": (200, page("<p>Showing 3 of 3 customers</p>" + table, "Customers"))},
+        [plan(step("Open the site"), step("Find the customer with the highest order total."),
+              step("Report the customer's name and order total."))],
+        [go("/"), done(), _extract("Customers", True), done("Chloe Okafor has the highest order total, 2384.22"),
+         done("The customer with the highest order total is Chloe Okafor with 2384.22")], verify=REFUSE)
+    assert run.status == "SUCCEEDED" and "Chloe Okafor" in (run.outcome_summary or "")
+
+
+async def test_a_wrong_highest_value_still_goes_to_the_judge(run_task: Any) -> None:
+    rows = "".join(f"<tr><td>C-{i}</td><td>{n}</td><td>{t}</td></tr>" for i, (n, t) in enumerate(
+        [("Ava Archer", "1200.00"), ("Chloe Okafor", "2384.22")]))
+    table = ("<table aria-label=Customers><thead><tr><th>Customer ID</th><th>Name</th><th>Order total</th></tr>"
+             f"</thead><tbody>{rows}</tbody></table>")
+    _, run, _, _, _ = await run_task(
+        "Open the site and find the customer with the highest order total.", {"/": (200, page(table, "Customers"))},
+        [plan(step("Open the site"), step("Find the customer with the highest order total."), step("Report it"))] * 4,
+        [go("/"), done(), _extract("Customers"), *[done("Ava Archer has the highest order total, 1200.00")] * 8,
+         {"tool": "give_up", "args": {"reason": "stop"}}], verify=REFUSE)
+    assert run.status != "SUCCEEDED"
+
+
+async def test_a_step_that_opens_a_record_is_done_when_its_page_is_open(run_task: Any) -> None:
+    home = page("<a href='/orders/7'>ORD-17</a><a href='/orders/8'>ORD-18</a>", "Orders")
+    _, run, steps, _, _ = await run_task(
+        "Open order ORD-17 and report its total.",
+        {"/": (200, home), "/orders/7": (200, page("<p>Date 2026-01-29 Total 12.50</p>", "Order ORD-17")),
+         "/orders/8": (200, page("<p>Total 9.00</p><a href='/orders/7'>ORD-17</a>", "Order ORD-18"))},
+        [plan(step("Open the site"), step("Click on the order link for ORD-17."), step("Report the total"))],
+        [go("/"), done(), click("link", "ORD-18"), click("link", "ORD-17"), done("The total is 12.50")])
+    assert steps[1].result_note == "auto_builtin: the page of ORD-17 is open"
+    assert run.status == "SUCCEEDED"
+
+
+MODAL_HTML = ("<div role='dialog' aria-modal='true' aria-label='Special offer'><h2>Spring sale!</h2>"
+              "<p>Get 20% off all shipping labels this week.</p><button>Close</button></div>")
+
+
+@pytest.mark.parametrize(("body", "done_in_code"), [
+    (f"<p>Date 2026-01-29 Total 12.50</p>{MODAL_HTML}", True),  # a modal over the record: its text is read apart (QA15 round 10)
+    ("<p>Date 2026-01-29 Total 12.50</p><p>The order wasn't found.</p>", False),  # a sentence is never a field
+    ("<p>Date 2026-01-29 Total 12.50</p><div role='dialog' aria-label='Notice'><p>Sign in to view this order.</p></div>", False)])
+async def test_a_record_page_is_judged_on_what_the_browser_shows(run_task: Any, body: str, done_in_code: bool) -> None:
+    home = page("<a href='/orders/7'>ORD-17</a>", "Orders")
+    _, _, steps, _, _ = await run_task(
+        "Open order ORD-17 and report its total.",
+        {"/": (200, home), "/orders/7": (200, page(body, "Order ORD-17"))},
+        [plan(step("Open the site"), step("Click on the order link for ORD-17."), step("Report the total"))],
+        [go("/"), done(), click("link", "ORD-17"), done(), done("The total is 12.50")], verify=REFUSE)
+    assert (steps[1].result_note == "auto_builtin: the page of ORD-17 is open") is done_in_code
+
+
+
+async def test_an_all_pages_read_that_began_on_a_later_page_decides_nothing(run_task: Any) -> None:
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    later = page("<p>Showing 11-30 of 30 orders</p>" + _ids(orders[10:], "Orders"), "Orders")
+    _, run, _, acts, _ = await run_task(
+        "Open the orders and tell me how many orders are shipped.", {"/": (200, later)},
+        [plan(step("Open the orders"), step("Count the shipped orders"), step("Report the count"))] * 4,
+        [go("/"), done(), _extract("Orders", True), *[done("4 orders are shipped")] * 8,
+         {"tool": "give_up", "args": {"reason": "stop"}}], verify=REFUSE)
+    assert run.status != "SUCCEEDED"
+    assert not any("answer_in_data" in (a.verification_json or "") for a in acts)

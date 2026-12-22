@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -166,6 +166,229 @@ def page_is(name: str, obs: Observation) -> bool:
     title = re.split(r"\s+[-\u2013\u2014|:]\s+", obs.title)[0]
     return (len(path) == 1 and _same_name(name, path[0].replace("-", " ").replace("_", " "))) or \
         _same_name(name, title) or bool(obs.headings and _same_name(name, obs.headings[0]))
+
+
+# A step that only opens one record ("Click on the order link for ORD-1013", "Open order ORD-1013"): every other
+# word must be on this list, so that "Delete order ORD-1013" or "Open ORD-1013 and mark it shipped" are never such
+# steps.
+_RECORD_ID_RE = re.compile(r"(?<![\w-])([A-Z]{1,8}[-_#]?\d{2,10})(?![\w-])")
+_OPEN_WORDS = frozenset({"click", "open", "view", "go", "navigate", "visit"})  # not "select": that can tick a box
+_RECORD_KINDS = frozenset({"order", "record", "entry", "item", "customer", "invoice", "product", "ticket"})
+_RECORD_WORDS = _OPEN_WORDS | _RECORD_KINDS | frozenset("on to the a an its link page details detail for of".split())
+# A page that acts on the record or says it is missing is not the record's page (QA15): "ORD-1013 | Confirm deletion",
+# "Refund order ORD-1013", "Cancelled order ORD-1013", "Not found ORD-1013".
+_NOT_THE_RECORD_RE = re.compile(
+    r"\b(?:delet|remov|cancel|refund|edit|return|confirm|archiv|ship|mark|pay|approv|reject|submit|updat|chang|"
+    r"creat|new|copy|clon|print|export|download|error|missing|invalid|sign|log|unauthori|forbidden|denied|"
+    r"authenticat|verif|session|restrict|captcha|2fa|unavailab|search|result|sure)\w*|"
+    r"\bnot\s+(?:found|available)\b|\bno\b|\baccess\b",
+    re.IGNORECASE)
+
+
+# Errors anywhere on the page, its alerts included (QA15 round 4); "Signed in as ..." is no error.
+_RECORD_ERROR_RE = re.compile(
+    r"\b(?:not\s+found|denied|forbidden|unauthori[sz]ed|permission|fail\w*|error\w*|unable|could\s*n[o']t|"
+    r"can\s*n[o']t|wrong|too\s+many|rate\s+limit\w*|timed?\s*out|expired|invalid|withdrawn|missing|unavailable|"
+    r"code\s+we\s+sent)\b|(?<![\w-])[45]\d\d(?![\w-])", re.IGNORECASE)  # "403", not ORD-450
+
+
+# Any other heading or alert that says no or names a problem ("Order does not exist", "No such order", "Oops!",
+# "Gone", "Maintenance", "Loading..."): the page is not shown as asked. "Signed in as ..." says nothing of the kind.
+_PROBLEM_RE = re.compile(
+    r"\b(?:not|no|never|none|n't|cannot|exist\w*|such|delet\w*|remov\w*|gone|oops|block\w*|problem\w*|down|"
+    r"maintenance|loading|wait\w*|members?|instead|unexpected|sorry|retry|again|warning|alert|issue\w*|offline|"
+    r"unknown|nothing|empty|hidden|preview|merged|draft|private|restricted|sign\s*in|log\s*in|signed\s+out|"
+    r"session|archiv\w*|locked|duplicate)\b|n't\b",
+    re.IGNORECASE)
+
+
+# On the whole page, its text, dialog and overlays included (QA15 round 6): asking to sign in, access refused, an
+# error or no connection. Not numbers ("Total 410.20") and not "Signed in as ...".
+_BODY_ERROR_RE = re.compile(
+    r"\b(?:(?:sign|log)\s*(?:in|on)\s+(?:required|to\s+(?:see|view|continue|access))|please\s+(?:sign|log)\s*(?:in|on)|"
+    r"signed\s+out|logged\s+out|session\s+(?:has\s+)?(?:ended|expired)|not\s+found|could\s*n[o']t\s+be|"
+    r"does\s*n[o']t\s+exist|no\s+such|access\s+(?:denied|blocked|restricted)|restricted\s+access|permission|"
+    r"forbidden|unauthori[sz]ed|is\s+private|belongs\s+to\s+another|upgrade\s+to|hidden|offline|unreachable|"
+    r"server\s+(?:busy|error)|try\s+(?:again\s+)?later|refresh\s+the\s+page|under\s+construction|coming\s+soon|"
+    r"placeholder|merged\s+into|preview|draft|something\s+went\s+wrong|went\s+wrong|unknown\s+\w+|nothing\s+here|"
+    # QA15 round 7: the usual wordings of web frameworks for errors, denied access and gone records.
+    r"error\s+(?:occurred|loading|while)|an\s+error|network\s+error|unexpected\s+error|archived|"
+    r"(?:failed|unable|could\s*n[o']t|can\s*n[o']t|cannot)\s+(?:to\s+)?(?:load|fetch|find|display|retrieve|open|show|get)|"
+    r"not\s+(?:be\s+)?authori[sz]ed|(?:must|need\s+to|have\s+to)\s+(?:be\s+)?(?:sign|log)(?:ged|ed)?\s*(?:in|on|up)|"
+    r"sign\s+(?:in|up)\s+or\s+sign|(?:do\s*n[o']t|do\s+not|no)\s+(?:have\s+)?access|access\b.{0,30}\bdenied|"
+    r"insufficient\s+\w+|authentication\s+required|no\s+longer\s+(?:exists?|available)|"
+    r"has\s+been\s+(?:deleted|archived|removed|locked|suspended)|account\s+(?:suspended|locked)|"
+    r"service\s+unavailable|bad\s+gateway|request\s+failed|status\s+code\s+[45]\d\d|error\s*:?\s*[45]\d\d|"
+    r"[45]\d\d\s+(?:service|not|bad|forbidden|internal|error|unauthori[sz]ed|gateway)|too\s+many\s+requests|"
+    r"loading\b|not\s+available|admins?\s+only|only\s+the\s+(?:account\s+)?owner|verify\s+your|something\s+broke|"
+    r"(?:logged|signed)\s+in\s+to\s+(?:view|see|continue|access))\b",
+    re.IGNORECASE)
+
+
+# QA15 round 8: phrase lists kept missing wordings, so the page's own text is judged word by word. A word here makes C
+# leave the step to the model judge, as before D56: it can only refuse too much, never accept a wrong page.
+_PROBLEM_WORDS = frozenset("""
+    error errors failed fail failure unable cannot can't couldn't could not no none nothing empty unavailable
+    unavailability available deleted delete removed remove archived purged trash invalid timed timeout retry again
+    wait loading fetching connecting connection reconnect offline denied forbidden unauthorized unauthorised
+    permission permissions permitted allowed required requires sign signin login log authenticate authentication
+    verify verification confirm human robot captcha moment checking blocked locked disabled deactivated suspended
+    closed restricted private hidden admin admins administrator administrators staff manager managers owner
+    subscription subscribe upgrade payment maintenance down oops sorry problem issue went wrong exception typeerror
+    undefined null uncaught http gateway refused lost reach expired session merged preview draft unknown missing
+    gone isn't aren't doesn't don't won't exceeded limit throttled quota unauthenticated exist exists find access
+    accessible inaccessible bad whoops account belongs different own mismatch csrf limited members premium withdrawn
+    moved unexpected retrieving processing later soon refresh reload hang need permanently response can't
+    wasn't weren't didn't hasn't haven't hadn't wouldn't shouldn't mustn't redirecting redirected initializing
+    initialising preparing prepared unrecognized unrecognised vanished erased discarded withheld rejected busy
+    interrupted downtime subscriber subscribers member membership trial plan register join unlock pro rights lack
+    stand placeholder appear nan shortly service back
+    select choose pick mean nonexistent confidential unpublished revoked destroyed expunged retracted masked
+    protected disconnected reconnecting syncing retrying refreshing reloading outage overloaded conflict
+    unprocessable unsupported broken dead crashed corrupted malformed stale cached sample lorem ipsum skeleton
+    awaiting javascript browser
+    """.split())
+_QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"'})
+
+
+def _says_a_problem(obs: Observation) -> bool:
+    """Does any text of the page besides its first heading, its title and its own buttons and links ("Delete order",
+    "Log out") hold one of _PROBLEM_WORDS? "Signed in as ..." holds none."""
+    text = " ".join([obs.text_excerpt or "", *obs.headings[1:], *obs.alerts,
+                     json.dumps(obs.dialog or "", ensure_ascii=False), *map(str, obs.overlays),
+                     *obs.overlay_texts]).translate(_QUOTES)
+    if obs.headings:
+        text = text.replace(obs.headings[0].translate(_QUOTES), " ", 1)
+    text = _without_element_names(text, obs)
+    words = set(re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower()))
+    return bool(words & _PROBLEM_WORDS) or any(w.endswith("n't") for w in words)  # "wasn't" (QA15 round 10)
+
+
+# Problem words a page's own button or link may hold and still be set aside ("Delete order", "Log out", "Back to
+# orders"); a "Retry" button or an "Order unavailable" link is read like the page's text (QA15 round 11).
+_HARMLESS_NAME_WORDS = frozenset({"delete", "log", "back"})
+
+
+def _without_element_names(text: str, obs: Observation) -> str:
+    """The text without the names of the page's own buttons and links ("Delete order", "Log out"): whole words only,
+    so a "Load" button never cuts "loading" (QA15 round 9), and only short names that are not a sentence, so a link
+    "This order is unavailable. Back to orders" is still read (round 10)."""
+    names = {str(e.get("name", "")).translate(_QUOTES).strip() for e in obs.elements if e.get("name")}
+    for name in sorted((n for n in names if n and len(n.split()) <= 4 and not re.search(r"[.!?\u2026]", n)
+                        and set(re.findall(r"[a-z]+", n.lower())) & _PROBLEM_WORDS <= _HARMLESS_NAME_WORDS),
+                       key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.IGNORECASE)
+    return text
+
+
+# Words a field value never is when capitalised ("Your", "The", "Please"): a sentence, not a name (QA15 round 10).
+_SENTENCE_WORDS = frozenset("""
+    a an the this that these those it its is are was were be been being am do does did has have had will would shall
+    should can could may might must to of in on at by for from with as into about you your yours we our us they their
+    them he she his her i me my please here there not no yes if or but so than then when while what which who whom
+    why how all any some just still now soon yet already only also very more again back go see view open
+    """.split())
+# Lower-case words a field label may hold ("Order date", "Payment method").
+_LABEL_WORDS = frozenset("""
+    date note notes address method number name email phone status total amount id type city country code item items
+    price quantity qty subtotal tax shipping billing payment customer created updated placed
+    """.split())
+_SIGNED_IN_RE = re.compile(r"\bSigned in as \S+", re.IGNORECASE)
+# Capitalised words that are no field value: a placeholder or a short notice ("Details Pending", "TBD") (round 12).
+_NOT_A_VALUE = frozenset("""
+    details detail content contents info information data partial partially needed authorization approval credentials
+    clearance security check adblock detected enable cookies encrypted moderation redacted withheld uh oh tbd tba xxx
+    xxxx secret classified undisclosed hidden pending
+    """.split()) - {"pending"}
+# A value with digits: a number, an amount, a date, a time, a percentage or an id ("410.20", "$2384.22",
+# "2026-01-29", "ORD-1013"); never "404NotFound" (QA15 round 12).
+_VALUE_RE = re.compile(r"[#$\u20ac\u00a3]?(?:[A-Z]{1,5}-)?\d[\d.,:/\-]*%?")
+# Names of buttons that dismiss an overlay: an overlay set apart from the page must have one ("Close").
+_DISMISS_NAMES = frozenset({"close", "dismiss", "no thanks", "not now", "got it", "ok", "\u00d7", "x", "maybe later"})
+
+
+def _only_fields(record: str, obs: Observation) -> bool:
+    """Apart from its first heading, its own buttons and links, "Signed in as ..." and any overlay (each checked
+    for problem words on its own), does the page hold only field labels and values: names and statuses that are
+    capitalised, numbers, dates, ids and addresses ("Customer Liam Fischer Date 2026-01-29 Status Cancelled Total
+    410.20")? A sentence ("The order wasn't found.", "Become a member to view.") is never a field (QA15 round 10:
+    a list of problem words keeps missing wordings, so the record page is accepted on what it holds instead)."""
+    overlays = [t.translate(_QUOTES) for t in obs.overlay_texts if t.strip()]
+    if obs.overlays and not overlays:  # an overlay whose text was not read
+        return False
+    dismiss = [str(e.get("name", "")).strip() for e in obs.elements
+               if str(e.get("name", "")).strip().lower() in _DISMISS_NAMES]
+    if any(not any(re.search(rf"(?<!\w){re.escape(d)}(?!\w)", o) for d in dismiss) or _BODY_ERROR_RE.search(o)
+           for o in overlays):  # only a notice one can close is set apart (QA15 round 12)
+        return False
+    parts = [obs.text_excerpt or "", *obs.headings[1:], *obs.alerts]
+    text = " \n ".join(p.translate(_QUOTES) for p in parts)
+    for overlay in sorted(overlays, key=len, reverse=True):
+        text = text.replace(overlay, " \n ")
+    if obs.headings:
+        text = text.replace(obs.headings[0].translate(_QUOTES), " \n ", 1)
+    for overlay in overlays:  # an overlay's own heading ("Spring sale!") is part of it
+        for heading in obs.headings[1:]:
+            if heading and heading.translate(_QUOTES) in overlay:
+                text = text.replace(heading.translate(_QUOTES), " \n ")
+    text = _without_element_names(_SIGNED_IN_RE.sub(" \n ", text), obs)
+    if set(_RECORD_ID_RE.findall(" ".join([text, *overlays]))) - {record} or \
+            re.search(r"[!?\u2026]|\.\.|\.(?=\s|$)", text):  # an id in an overlay too (QA15 round 11)
+        return False
+    tokens = [t for t in (t.strip(",:;()[]{}\"'|/*\u2013\u2014-") for t in text.split()) if t]
+    if sum(bool(_VALUE_RE.fullmatch(t)) for t in tokens) < 2:  # labels without values: nothing of the record shown,
+        return False  # so at least two values such as a date and a total (QA15 rounds 11 and 12)
+    for token in tokens:
+        if _VALUE_RE.fullmatch(token) or re.fullmatch(r"[^@\s]+@[^@\s]+\.\w+", token):
+            continue
+        if token.lower() in _LABEL_WORDS:
+            continue
+        if not re.fullmatch(r"[A-Z][a-z'\-]*", token) or token.lower() in _SENTENCE_WORDS | _NOT_A_VALUE or \
+                token.lower() in _PROBLEM_WORDS or token.lower().endswith("n't"):
+            return False
+    return True
+
+
+def record_step(description: str) -> str | None:
+    """The record a step only opens, or None (D56)."""
+    ids = set(_RECORD_ID_RE.findall(description))
+    words = re.findall(r"[a-z]+", _RECORD_ID_RE.sub(" ", description).lower())
+    if len(ids) != 1 or not words or words[0] not in _OPEN_WORDS or any(w not in _RECORD_WORDS for w in words):
+        return None
+    if len({w.rstrip("s") for w in words} & _RECORD_KINDS) > 1:  # "the invoice for order ORD-1013" (QA15)
+        return None
+    # "The customer of ORD-1013" is another page; "for" only in "the order link for", "the details page for" (round 5).
+    if "of" in words or any(w == "for" and (i == 0 or words[i - 1] not in ("link", "page", "details", "detail"))
+                            for i, w in enumerate(words)):
+        return None
+    return ids.pop()
+
+
+def record_is(record: str, obs: Observation, step: str = "") -> bool:
+    """Is this the page of that record: its first heading (or, without one, its title before the site name) is the
+    record, after at most two words that are the kind of record the step names ("Order ORD-1013") or "details", and
+    nothing in its title or heading acts on the record or says it is missing?"""
+    obs = replace(obs, title=(obs.title or "").translate(_QUOTES),  # "can’t" is "can't" (QA15 round 9)
+                  headings=[h.translate(_QUOTES) for h in obs.headings],
+                  alerts=[a.translate(_QUOTES) for a in obs.alerts],
+                  text_excerpt=(obs.text_excerpt or "").translate(_QUOTES),
+                  overlays=[str(o).translate(_QUOTES) for o in obs.overlays],
+                  overlay_texts=[str(o).translate(_QUOTES) for o in obs.overlay_texts])
+    title = obs.title
+    heading = obs.headings[0] if obs.headings else ""
+    if _NOT_THE_RECORD_RE.search(" ".join([title, *obs.headings])) or \
+            _RECORD_ERROR_RE.search(" ".join([title, *obs.headings, *obs.alerts])) or \
+            set(_RECORD_ID_RE.findall(" ".join([title, *obs.headings, *obs.alerts]))) - {record} or \
+            any(_PROBLEM_RE.search(text) for text in [*obs.headings[1:], *obs.alerts]) or \
+            _PROBLEM_RE.search(title) or \
+            _BODY_ERROR_RE.search(" ".join([title, *obs.headings, *obs.alerts, obs.text_excerpt or "",
+                                            json.dumps(obs.dialog or ""), *map(str, obs.overlays)])) or \
+            _says_a_problem(obs) or obs.dialog or not _only_fields(record, obs):  # QA15 rounds 6, 8, 10
+        return False
+    kinds = (_RECORD_KINDS & set(re.findall(r"[a-z]+", step.lower()))) | {"details", "detail"}
+    text = heading or re.split(r"\s+[-\u2013\u2014|:]\s+", title)[0]
+    m = re.fullmatch(rf"\W*((?:[A-Za-z]+\s+){{0,2}}){re.escape(record)}\W*", text.strip())
+    return m is not None and set(m.group(1).lower().split()) <= kinds
 
 
 SEARCH_STEP_RE = re.compile(r"^\W*search(?:es|ing)?\b", re.IGNORECASE)

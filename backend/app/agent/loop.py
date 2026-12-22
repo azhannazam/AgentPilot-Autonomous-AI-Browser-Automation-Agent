@@ -932,10 +932,17 @@ class AgentLoop:
             n = int(result.data.get("row_count") or 0)
             part = next(((first, total) for first, shown, total in hints.page_parts([hints.page_text(after)])
                          if shown == n), None)
-            if part is None and result.data.get("more_pages"):
+            # The list's total as the page states it, before or after the read ("Showing 11-15 of 30"): an all-pages
+            # read that began on page 3 holds 20 of the 30 rows (QA15 round 4).
+            totals = hints.list_totals([hints.page_text(obs), hints.page_text(after)])
+            if part is None and totals and n < max(totals):
+                part = (None, max(totals))
+            if part is None and (result.data.get("more_pages") or result.data.get("truncated")):
                 part = (None, 0)
             if part is not None:
                 ctx.data_parts[str(result.data["data_ref"])] = part
+            elif n and n in totals and not result.data.get("truncated"):
+                ctx.data_whole.add(str(result.data["data_ref"]))  # only such a table may decide an answer (D56)
         # ---- SEARCH: typed, but is it sent? A "search" step is not done before that.
         if ok and call.tool == "type_text" and ((target or {}).get("_form") or {}).get("search") and \
                 not call.args.get("press_enter"):
@@ -1070,9 +1077,22 @@ class AgentLoop:
         if part:
             return verifier.StepVerdict(met=False, method="answer_check", reason=part,
                                         checks=[Check("whole_count", False, part)])
-        # The model misses a wrong figure in stored data: they are proof only for a claim whose every value was seen.
-        read = "" if bad else self._data_read(ctx, step, evidence)
-        verdict = await self._verify_claim(ctx, step, evidence, obs, says, read)
+        # A count or highest value that all rows read give exactly is done in code: the model judge refused such right
+        # answers (D56). Never for a step with its own check or a built-in one (a file, a summary): those decide.
+        backed = None if bad or step.expected_check_json or verifier.builtin_intent_check(
+            step.description, ctx.evidence) is not None else hints.backed_by_data(
+                asked, evidence, [(r, ref in ctx.data_whole, next((str(d["source"]) for d in ctx.dataset_info
+                                                                  if d["data_ref"] == ref), ""))
+                                  for ref, (_, r) in ctx.datasets.items()],
+                task=ctx.instruction, changed=bool(ctx.changes))
+        if backed:
+            verdict = verifier.StepVerdict(met=True, method="data_check", reason=backed,
+                                           checks=[Check("answer_in_data", True, backed)])
+        else:
+            # The model misses a wrong figure in stored data: they are proof only for a claim whose every value was
+            # seen.
+            read = "" if bad else self._data_read(ctx, step, evidence)
+            verdict = await self._verify_claim(ctx, step, evidence, obs, says, read)
         if verdict.met and not bad and (says or hints.is_answer(step.description, evidence, ctx.instruction)) and \
                 all(hints.values_in(evidence) != hints.values_in(a) for final, a in ctx.answers if final >= reports):
             ctx.answers.append((reports, evidence))
@@ -1166,6 +1186,13 @@ class AgentLoop:
             if followed or (kind == "page" and verifier.page_is(name, out.after)):
                 return verifier.StepVerdict(met=True, method="auto_builtin", reason=f"the {name} {kind} is open",
                                             checks=[Check("page_open", True, out.after.url)])
+        record = None if step.expected_check_json else verifier.record_step(step.description)
+        if record and out.status == "SUCCEEDED" and out.call.tool in ("click", "navigate") and out.after is not None \
+                and not verifier.has_password_field(out.after) and \
+                verifier.record_is(record, out.after, step.description):
+            # The model judge said a page titled "Order ORD-1013" was not that order's page (D56).
+            return verifier.StepVerdict(met=True, method="auto_builtin", reason=f"the page of {record} is open",
+                                        checks=[Check("record_open", True, out.after.url)])
         if signed_in_during_step and ctx.session is not None:
             obs = await observe(ctx.session, int(ctx.limits["observation_token_budget"]))
             login = verifier.login_intent_check(step.description, signed_in_during_step, obs)

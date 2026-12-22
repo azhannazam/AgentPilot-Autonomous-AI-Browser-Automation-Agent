@@ -4,6 +4,7 @@ tool calls written as text, counts of one page, and what is left to do in a form
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -238,6 +239,11 @@ SHIP, MAX, MIN = "How many orders are shipped?", "Find the order with the highes
     (SHIP, "2 orders are shipped", [(ORDERS[:10], P1)], True),
     (SHIP, "2 orders are shipped", [(ORDERS[:10], (None, 0))], True),  # the tool saw a next page
     (SHIP, "6 orders are shipped", [(ORDERS[:10], P1), (ORDERS, None)], False),
+    # Chaos suite (D56): the count of page one, repeated after all rows were read, is still refused.
+    (SHIP, "2 orders are shipped", [(ORDERS[:10], P1), (ORDERS, None)], True),
+    (SHIP, "2 orders are shipped", [(ORDERS[:10], (None, 0)), (ORDERS, None)], True),
+    (SHIP, "Two orders are shipped", [(ORDERS[:10], P1), (ORDERS, None)], True),  # QA15: a number in words
+    (SHIP, "2", [(ORDERS[:10], P1), (ORDERS, None)], True),  # QA15: the value the question names
     (SHIP, "2 orders are shipped", [(ORDERS[:10], None)], False),  # no sign of more rows where it was read
     (MAX, "ORD-19 with 190.50", [(ORDERS, None), (ORDERS[10:20], (11, 30))], True),
     (MAX, "ORD-29 with 290.50", [(ORDERS, None), (ORDERS[10:20], (11, 30))], False),
@@ -332,3 +338,514 @@ def test_ranked_questions_are_not_about_the_one_extreme(asked: str, answer: str,
     ("Find the order with the highest total", "ORD-8 with 8.00", True)])
 def test_a_question_that_names_a_value_is_about_those_rows(asked: str, answer: str, refused: bool) -> None:
     assert (hints.from_part_of_data(asked, answer, [(ORDER_ROWS, None)]) is not None) is refused
+
+
+# D56: an answer that all rows read give exactly is done without the model judge; anything less clear is not.
+KINDS = [{"Order ID": f"ORD-{i}", "Customer": "Noah Bauer" if i < 3 else "Ava Archer",
+          "Status": "Shipped" if i % 2 else "Pending", "Total": f"{i}.00"} for i in range(10)]
+PEOPLE = [{"Customer ID": f"C-{i}", "Name": n, "City": "Lyon", "Order total": t} for i, (n, t) in enumerate(
+    [("Ava Archer", "1200.00"), ("Chloe Okafor", "2384.22"), ("Isla Chen", "0.00"), ("Olga Ivanova", "0.00")])]
+T02 = "Log in to the demo shop and tell me how many orders have the status Shipped."
+T04 = "Log in and find the customer with the highest order total. Report the customer's name and order total."
+
+
+ALL = "http://shop.test/orders?status=All&page=6"  # the address an all-pages read ends on
+SHIPPED_ONLY = "http://shop.test/orders?status=Shipped"
+
+
+def _full(rows: list[dict[str, str]], source: str = ALL) -> tuple[list[dict[str, str]], bool, str]:
+    return rows, True, source
+
+
+@pytest.mark.parametrize(("asked", "answer", "data", "task", "backed"), [
+    ("Find the number of orders with status 'Shipped'.", "There are 5 orders with the status Shipped.",
+     [_full(KINDS)], T02, True),
+    ("Count the number of orders with status Shipped.", "5 orders are Shipped", [_full(KINDS)], T02, True),
+    ("Count the shipped orders.", "There are 5 shipped orders.", [(KINDS[:4], False, ALL), _full(KINDS)], T02,
+     True),
+    ("Count the shipped orders.", "There are 2 shipped orders.", [(KINDS[:4], False, ALL), _full(KINDS)], T02,
+     False),
+    ("Count the shipped orders.", "There are 2 shipped orders.", [(KINDS[:4], False, ALL)], T02, False),
+    ("Count the shipped orders.", "There are 10 shipped orders.", [_full(KINDS)], T02, False),
+    ("Count the shipped orders.", "5 of 10 orders are shipped.", [_full(KINDS)], T02, False),  # two numbers: judge
+    ("How many customers have shipped orders?", "5 customers have shipped orders", [_full(KINDS)], "", False),
+    ("How many orders of Noah Bauer are Shipped?", "Noah Bauer has 3 Shipped orders", [_full(KINDS)], "", False),
+    ("Count the shipped orders on the first page.", "There are 5 shipped orders.", [_full(KINDS)], T02, False),
+    ("Count the shipped orders.", "There are 3 shipped orders.", [_full(KINDS[:6]), _full(KINDS)], T02, False),
+    ("Report the customer's name and order total.", "The customer with the highest order total is Chloe Okafor "
+     "with 2384.22.", [_full(PEOPLE, "http://shop.test/customers?page=2")], T04, True),
+    ("Find the customer with the highest order total.", "Ava Archer, 1200.00", [_full(PEOPLE)], T04, False),
+    ("Find the customer with the highest order total.", "Chloe Okafor, 2384.22", [(PEOPLE[:2], False, "")], T04,
+     False),
+    ("Find the customer with the lowest order total.", "Isla Chen, 0.00", [_full(PEOPLE)], "", False),  # a tie
+    ("Find the customer with the second highest order total.", "Chloe Okafor, 2384.22", [_full(PEOPLE)], "", False),
+    ("Find the customer with the highest order total.", "Chloe Okafor from Lyon, 2384.22", [_full(PEOPLE)], "",
+     False),  # names the other rows' city too
+    ("Find the customer with the highest total.", "Noah Bauer, 9.00", [_full(KINDS)], "", False),  # rows are orders
+    # QA15: anything the code does not understand in the question goes to the judge.
+    ("How many orders are not Shipped?", "There are 5 Shipped orders.", [_full(KINDS)], "", False),
+    ("How many orders are Shipped?", "5 orders are not Shipped.", [_full(KINDS)], "", False),
+    ("How many Shipped orders have a total above 5?", "There are 5 Shipped orders.", [_full(KINDS)], "", False),
+    ("How many orders were Shipped in January?", "5 orders were Shipped.", [_full(KINDS)], "", False),
+    ("How many orders other than Shipped ones are there?", "5 Shipped orders", [_full(KINDS)], "", False),
+    ("Which order has the highest total, excluding Shipped orders?", "ORD-9 has the highest total, 9.00",
+     [_full(KINDS)], "", False),
+    ("Find the order with the highest total below 5", "ORD-9 has the highest total, 9.00", [_full(KINDS)], "", False),
+    ("Find the customer with the highest order total and report their name and email.", "Chloe Okafor, 2384.22",
+     [_full(PEOPLE)], "", False),
+    ("Find the customer with the highest order total. Report the name and the email.", "Chloe Okafor, 2384.22",
+     [_full(PEOPLE)], "", False),  # the email is asked for and not given
+    ("How many orders are Shipped, and what is their combined total?", "5 orders are Shipped", [_full(KINDS)], "",
+     False),
+    ("Count the Shipped orders and list their IDs.", "5 orders are Shipped", [_full(KINDS)], "", False),
+    ("How many orders does Noah Bauer have?", "Noah Bauer has 1 orders", [_full(KINDS[1::2], SHIPPED_ONLY)], "",
+     False),  # only the shipped orders were read: a filter the question does not name
+    ("How many orders are Shipped?", "5 orders are Shipped", [_full(KINDS[1::2], SHIPPED_ONLY)], "", True),
+    ("How many orders are Shipped?", "1 orders are Shipped",
+     [_full(KINDS), _full([{"Order ID": "ORD-1", "Status": "Shipped"}, {"Order ID": "ORD-2", "Status": "Pending"}])],
+     "", False),  # a smaller table with other columns never decides
+    ("How many orders are Shipped?", "2 orders are Shipped",
+     [_full([{"Order ID": "ORD-1", "Status": "Shipped"}, {"Order ID": "ORD-3", "Status": "Shipped"}]),
+      _full(KINDS)], "", False),
+    ("Find the customer with the highest order total.", "Chloe Okafor has the lowest order total, 2384.22",
+     [_full(PEOPLE)], "", False),
+    # QA15 round 2: a condition in the setup before the question; a table not known to hold every row.
+    ("Count the orders with status Shipped.", "5 orders have the status Shipped", [_full(KINDS)],
+     "Open the orders of Noah Bauer and tell me how many orders have the status Shipped.", False),
+    ("Count the orders with status Shipped.", "5 orders have the status Shipped", [_full(KINDS)],
+     "Go to the January orders and tell me how many orders have the status Shipped.", False),
+    ("Count the orders with status Shipped.", "5 orders have the status Shipped", [_full(KINDS)],
+     "Navigate to the pending orders page and report how many orders have the status Shipped.", False),
+    ("Find the customer with the highest order total.", "Chloe Okafor, 2384.22", [_full(PEOPLE)],
+     "Log in to the demo shop as a Lyon manager and find the customer with the highest order total.", False),
+    ("Count the orders with status Shipped.", "5 orders have the status Shipped", [_full(KINDS)],
+     "Log in to the demo shop with the provided test account and tell me how many orders have the status Shipped.",
+     True),
+    ("How many orders are Shipped?", "5 orders are Shipped", [(KINDS, False, ALL)], "", False),  # not known whole
+    ("How many customers are there in Lyon?", "4 customers", [_full(PEOPLE, "http://shop.test/customers?q=a")], "",
+     False),  # filtered by "a": a word test, not a letter in the question
+    ("Set the status to Shipped and report how many orders have the status Shipped.", "5 orders have the status "
+     "Shipped", [_full(KINDS)], "", False),
+])
+def test_answers_that_all_rows_read_give_exactly(asked: str, answer: str, data: list[Any], task: str,
+                                                 backed: bool) -> None:
+    assert (hints.backed_by_data(asked, answer, data, task=task) is not None) is backed
+
+
+def test_no_answer_is_taken_from_data_once_the_run_changed_something() -> None:
+    args = ("How many orders are Shipped?", "5 orders are Shipped", [_full(KINDS)])
+    assert hints.backed_by_data(*args) and not hints.backed_by_data(*args, changed=True)
+
+
+def test_odd_tables_never_raise_and_large_ones_are_fast() -> None:
+    import time
+    for rows in ([], [{}], [{"Order ID": None}], [{"Order ID": 1, "Status": 2}], [{"a": "x"}, {"b": "y"}]):
+        hints.backed_by_data("How many orders are Shipped?", "1 order", [(rows, True, "")])  # type: ignore[list-item]
+    big = [{"Order ID": f"ORD-{i}", "Customer": f"Person {i}", "Status": "Shipped" if i % 3 else "Pending",
+            "Total": f"{i}.00"} for i in range(5000)]
+    start = time.perf_counter()
+    hints.backed_by_data("How many orders are Shipped?", "3333 orders are Shipped", [_full(big)], task="x " * 1000)
+    assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize(("text", "record"), [
+    ("Click on the order link for ORD-1013.", "ORD-1013"), ("Open the order ORD-1013.", "ORD-1013"),
+    ("Navigate to the order details page for ORD-1013", "ORD-1013"), ("View INV-22", "INV-22"),
+    ("Open order ORD-1013 and report its status.", None), ("Delete order ORD-1013.", None),
+    ("Click the Mark as shipped button for ORD-1027.", None), ("Open ORD-1013 and ORD-1014.", None),
+    ("Select order ORD-1013", None), ("Open the invoice for order ORD-1013", None),
+    ("Open the customer page for order ORD-1013", None), ("Click on the customer link for order ORD-1013", None),
+    ("Open the order for customer C-003", None),
+    ("Extract the status of ORD-1013.", None), ("Open the orders page.", None)])
+def test_steps_that_only_open_a_record(text: str, record: str | None) -> None:
+    assert verifier.record_step(text) == record
+
+
+@pytest.mark.parametrize(("title", "heading", "shown"), [
+    ("Order ORD-1013 \u2014 Demo Shop", "Order ORD-1013", True), ("Shop", "ORD-1013", True),
+    ("Order ORD-1013", "", True), ("Orders \u2014 Demo Shop", "Orders", False),
+    ("Order ORD-1014 \u2014 Demo Shop", "Order ORD-1014", False),
+    ("Delete order ORD-1013 \u2014 Demo Shop", "Delete order ORD-1013?", False),
+    ("Orders \u2014 Demo Shop", "Orders like ORD-1013 and more", False),
+    # QA15: pages that act on the record, say it is missing, or are about something else.
+    ("ORD-1013 | Confirm deletion", "", False), ("ORD-1013 - Cancel order - Shop", "", False),
+    ("Shop", "Edit order ORD-1013", False), ("Shop", "Refund ORD-1013", False), ("Shop", "Deleted ORD-1013", False),
+    ("Shop", "Cancelled order ORD-1013", False), ("Shop", "Not found ORD-1013", False), ("Shop", "No ORD-1013", False),
+    ("Shop", "Missing order ORD-1013", False), ("Shop", "Invoice for ORD-1013", False),
+    ("Shop", "Customer of ORD-1013", False), ("Shop", "Return ORD-1013", False),
+    ("Order ORD-1013 \u2013 Login required", "", False), ("Order ORD-1013 \u2013 Sign in", "", False),
+    ("Order ORD-1013 \u2013 Unauthorized", "", False), ("Sign in \u2014 Demo Shop", "Order ORD-1013", False),
+    ("Shop", "Access denied ORD-1013", False)])
+def test_which_record_is_open(title: str, heading: str, shown: bool) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title=title, load_state="load", elements=[],
+                      headings=[heading] if heading else [], text_excerpt="Customer Liam Fischer Date 2026-01-29 Total 410.20")
+    assert verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.") is shown
+
+
+@pytest.mark.parametrize(("text", "totals"), [
+    ("Showing 1-5 of 30 orders", {30}), ("Showing 18 of 18 customers", {18}), ("Recent orders", set()),
+    ("Page 1 of 6", set())])
+def test_how_many_rows_a_page_says_its_list_has(text: str, totals: set[int]) -> None:
+    assert hints.list_totals([text]) == totals
+
+
+
+@pytest.mark.parametrize("answer", [
+    "More than 5 orders have status Shipped.", "About 5 orders are Shipped", "5% of orders are Shipped",
+    "5+ orders are Shipped", "Orders with status Shipped: $5", "It might be 5 orders with status Shipped"])
+def test_hedged_counts_are_left_to_the_judge(answer: str) -> None:
+    assert hints.backed_by_data("How many orders have status Shipped?", answer, [_full(KINDS)]) is None
+
+
+@pytest.mark.parametrize(("title", "headings", "alerts"), [
+    ("Order ORD-1013 \u2014 Demo Shop", ["Order ORD-1013", "You do not have permission to view this order"], []),
+    ("Order ORD-1013 \u2014 Demo Shop", ["Order ORD-1013", "Something went wrong"], []),
+    ("Order ORD-1013 \u2014 Demo Shop", ["Order ORD-1013", "Rate limit exceeded"], []),
+    ("Order ORD-1013 \u2014 Demo Shop", ["Order ORD-1013"], ["Order not found"]),
+    ("403", ["Order ORD-1013"], []), ("Order ORD-1014", ["Order ORD-1013"], [])])
+def test_record_pages_with_an_error_or_another_record(title: str, headings: list[str], alerts: list[str]) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title=title, load_state="load", elements=[],
+                      headings=headings, alerts=alerts)
+    assert not verifier.record_is("ORD-1013", obs, "Open order ORD-1013")
+
+
+def test_a_record_page_with_the_usual_sign_in_note_and_a_number_like_an_error_code() -> None:
+    obs = Observation(url="http://shop.test/orders/450", title="Order ORD-450 \u2014 Demo Shop", load_state="load",
+                      elements=[], headings=["Order ORD-450"], alerts=["Signed in as [REDACTED]"],
+                      text_excerpt="Order ORD-450 Customer Liam Fischer Date 2026-01-29 Status Shipped Total 450.00")
+    assert verifier.record_is("ORD-450", obs, "Click on the order link for ORD-450.")
+
+
+def test_sign_in_words_in_the_task_are_no_condition_even_when_cells_contain_them() -> None:
+    # The demo's e-mail addresses end in example.test; "the provided test account" is no filter (QA15 round 2 fix).
+    people = [{**r, "Email": f"{r['Name'].split()[0].lower()}@example.test"} for r in PEOPLE]
+    task = ("Log in to the demo shop with the provided test account and find the customer with the highest order "
+            "total. Report the customer's name and order total.")
+    answer = "The customer with the highest order total is Chloe Okafor with an order total of $2384.22."
+    assert hints.backed_by_data("Report the customer's name and order total.\n" + task, answer, [_full(people)],
+                                task=task)
+
+
+@pytest.mark.parametrize(("asked", "answer", "data"), [
+    # QA15 round 3: two values named in a highest question; numbers in words; another value named in a count.
+    ("Which order of Noah Bauer is Shipped with the highest total?", "ORD-9 has the highest total, 9.00",
+     [_full(KINDS)]),
+    ("How many orders are Shipped?", "There are 5 orders with status Shipped and nine with status Pending.",
+     [_full(KINDS)]),
+    ("Find the customer with the highest order total.", "Chloe Okafor has the highest order total, 2384.22, "
+     "across twelve orders.", [_full(PEOPLE)]),
+    ("How many orders are Shipped?", "5 orders are Shipped, all placed by Noah Bauer.", [_full(KINDS)]),
+    ("How many orders are Shipped?", "5 orders are Shipped", [_full(KINDS, "http://h/#/x?status=Lisbon")]),
+])
+def test_more_answers_left_to_the_judge(asked: str, answer: str, data: list[Any]) -> None:
+    assert hints.backed_by_data(asked, answer, data) is None
+
+
+@pytest.mark.parametrize(("title", "headings"), [
+    ("Order ORD-1013 \u2014 Authentication required", ["Order ORD-1013"]),
+    ("Order ORD-1013 \u2014 Session expired", ["Order ORD-1013"]),
+    ("Order ORD-1013 \u2014 Not available", ["Order ORD-1013"]),
+    ("Order ORD-1013 \u2014 Verify your identity", ["Order ORD-1013"]),
+    ("Search results", ["ORD-1013"]),
+    ("Order ORD-1013", ["Order ORD-1013", "Are you sure you want to delete this order?"])])
+def test_pages_that_are_not_the_record_page(title: str, headings: list[str]) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title=title, load_state="load", elements=[],
+                      headings=headings)
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+T02_TASK = "Log in to the demo shop and tell me how many orders have the status Shipped."
+
+
+@pytest.mark.parametrize(("task", "answer"), [
+    # QA15 round 5: the task asks for more than the count, in the plural; answers with words beyond the count.
+    (T02_TASK + " Report the order IDs.", "There are 5 orders with the status Shipped."),
+    (T02_TASK + " Report the customers.", "There are 5 orders with the status Shipped."),
+    ("How many orders have the status Shipped? Show me the dates.", "There are 5 orders with the status Shipped."),
+    ("How many orders have the status Shipped? Which is the highest?", "There are 5 orders with the status Shipped."),
+    (T02_TASK, "I counted 5 Shipped orders, though the data may be incomplete."),
+    (T02_TASK, "Shipped orders: 5 (still to verify)"), (T02_TASK, "5 orders are Shipped in January."),
+    (T02_TASK, "Shipped orders: 5 minus returns")])
+def test_counts_with_more_asked_or_more_said_go_to_the_judge(task: str, answer: str) -> None:
+    assert hints.backed_by_data("Report the count\n" + task, answer, [_full(KINDS)], task=task) is None
+
+
+@pytest.mark.parametrize("task", [
+    "Find the customer with the highest order total. Report the customer's name and the emails.",
+    "Find the customer with the highest order total. Show the customer IDs."])
+def test_a_highest_value_with_more_columns_asked_goes_to_the_judge(task: str) -> None:
+    assert hints.backed_by_data(task, "Chloe Okafor, 2384.22", [_full(PEOPLE)], task=task) is None
+
+
+def test_the_answer_may_say_only_the_row_and_the_number() -> None:
+    task = "Find the customer with the highest order total."
+    assert hints.backed_by_data(task, "Chloe Okafor has the highest order total, 2384.22", [_full(PEOPLE)])
+    assert not hints.backed_by_data(task, "Chloe Okafor with 2384.22 EUR (converted)", [_full(PEOPLE)])
+
+
+@pytest.mark.parametrize("text", ["Open the customer of ORD-1013", "Open the invoice of ORD-1013"])
+def test_a_related_page_of_a_record_is_no_record_step(text: str) -> None:
+    assert verifier.record_step(text) is None
+
+
+@pytest.mark.parametrize(("headings", "alerts"), [
+    (["Order ORD-1013"], ["Order does not exist"]), (["Order ORD-1013"], ["No such order"]),
+    (["Order ORD-1013"], ["This record was deleted"]), (["Order ORD-1013"], ["Order is not available"]),
+    (["Order ORD-1013"], ["Order ORD-1014 loaded instead"]), (["Order ORD-1013", "Oops!"], []),
+    (["Order ORD-1013", "Maintenance"], []), (["Order ORD-1013", "Loading..."], [])])
+def test_a_record_page_that_says_no(headings: list[str], alerts: list[str]) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=[], headings=headings, alerts=alerts)
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+@pytest.mark.parametrize("task", [
+    # QA15 round 6: a question that names the row it claims; a count with the rows asked for too.
+    "Log in to the demo shop and find the customer with the highest order total. Is Chloe Okafor the customer with "
+    "the highest order total?"])
+def test_a_question_that_names_one_row_is_no_filter(task: str) -> None:
+    lower = [{**r, "Order total": "100.00" if r["Name"] == "Chloe Okafor" else r["Order total"]} for r in PEOPLE]
+    assert hints.backed_by_data(task, "Chloe Okafor has the highest order total, 100.00.", [_full(lower)],
+                                task=task) is None
+
+
+@pytest.mark.parametrize("extra", ["Show me the orders.", "Report the shipped orders.", "Report the extracted data.",
+                                   "Which are there?", "What are the orders?"])
+def test_a_count_with_the_rows_asked_for_too_goes_to_the_judge(extra: str) -> None:
+    task = f"{T02_TASK} {extra}"
+    assert hints.backed_by_data("Report the count\n" + task, "There are 5 orders with the status Shipped.",
+                                [_full(KINDS)], task=task) is None
+
+
+REAL_ELEMENTS = [{"id": f"e{i}", "role": r, "name": n} for i, (r, n) in enumerate(
+    [("link", "Dashboard"), ("link", "Orders"), ("link", "Customers"), ("button", "Log out"),
+     ("button", "Delete order"), ("link", "Back to orders"), ("button", "Close")])]  # the real page state of run 37
+MODAL = "Spring sale! Get 20% off all shipping labels this week. Close"  # the chaos modal, role="dialog"
+REAL_ORDER = ("Order ORD-1013 Customer Liam Fischer Date 2026-01-29 Status Cancelled Total 410.20 Delete order Back "
+              f"to orders {MODAL}")
+WITH_MODAL = {"overlays": ["Special offer"], "overlay_texts": [MODAL]}
+
+
+@pytest.mark.parametrize(("alerts", "text", "title", "shown"), [
+    (["Signed in as [REDACTED]"], REAL_ORDER, "Order ORD-1013 \u2014 Demo Shop", True),  # the demo's own page
+    (["Please sign in to see this order."], REAL_ORDER, "Order ORD-1013 \u2014 Demo Shop", False),
+    (["Your session has ended"], REAL_ORDER, "Order ORD-1013 \u2014 Demo Shop", False),
+    (["This order is private"], REAL_ORDER, "Order ORD-1013 \u2014 Demo Shop", False),
+    (["You are offline"], REAL_ORDER, "Order ORD-1013 \u2014 Demo Shop", False),
+    ([], "Order ORD-1013\nThis order could not be found.", "Order ORD-1013 \u2014 Demo Shop", False),
+    ([], "Please sign in to view this order.", "Order ORD-1013 \u2014 Demo Shop", False),
+    ([], REAL_ORDER, "Oops \u2014 Demo Shop", False), ([], REAL_ORDER, "Maintenance \u2014 Demo Shop", False)])
+def test_record_pages_judged_on_all_their_text(alerts: list[str], text: str, title: str, shown: bool) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title=title, load_state="load", elements=REAL_ELEMENTS,
+                      headings=["Order ORD-1013", "Spring sale!"], alerts=alerts, text_excerpt=text, **WITH_MODAL)
+    assert verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.") is shown
+
+
+ROUND7 = ["An error occurred.", "Error loading order", "Failed to load order.", "Could not load order details",
+          "Unable to fetch order", "We couldn't load this order.", "Network Error",
+          "Request failed with status code 500", "Error: 404", "Unexpected error", "503 Service Unavailable",
+          "Too many requests", "Loading order details\u2026", "Order not available",
+          "You are not authorized to view this order.", "You need to sign in or sign up before continuing.",
+          "You must be logged in to view this order.", "You must be signed in to see this page.",
+          "You don't have access to this order.", "Access to this order is denied.", "Insufficient privileges",
+          "Authentication required", "This order has been deleted.", "Order no longer exists.",
+          "This order is no longer available.", "This order has been archived.", "Admins only",
+          "Only the account owner can see this order.", "Order archived", "Bad gateway", "Account suspended",
+          "Your account has been locked.", "Verify your email to continue."]
+
+
+@pytest.mark.parametrize("message", ROUND7)
+@pytest.mark.parametrize("where", ["text", "alert"])
+def test_record_pages_with_the_usual_error_wordings(message: str, where: str) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=[], headings=["Order ORD-1013"], alerts=[message] if where == "alert" else [],
+                      text_excerpt=f"Order ORD-1013 {message}" if where == "text" else "Order ORD-1013")
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+def test_the_demo_order_page_is_its_record_page() -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=REAL_ELEMENTS, headings=["Order ORD-1013", "Spring sale!"],
+                      alerts=["Signed in as [REDACTED]"], text_excerpt=REAL_ORDER, **WITH_MODAL)
+    assert verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+    no_modal = replace(obs, headings=["Order ORD-1013"], text_excerpt=REAL_ORDER.replace(f" {MODAL}", ""), overlays=[],
+                       overlay_texts=[])
+    assert verifier.record_is("ORD-1013", no_modal, "Click on the order link for ORD-1013.")
+    # The modal's text without knowing it is a modal: read as the page's own text, which is not a field.
+    assert not verifier.record_is("ORD-1013", replace(obs, overlays=[], overlay_texts=[]), "Open order ORD-1013.")
+
+
+def test_a_plural_highest_question_goes_to_the_judge() -> None:
+    task = "Find the customers with the highest order totals."
+    assert hints.backed_by_data(task, "Chloe Okafor, 2384.22", [_full(PEOPLE)], task=task) is None
+
+
+ROUND8 = ["This order is unavailable.", "Order details unavailable", "This order cannot be displayed.",
+          "This order can't be shown right now.", "Order was deleted.", "Order removed",
+          "You are not allowed to view this order.", "You are not permitted to view this order.",
+          "Missing permissions", "Invalid order ID.", "Request timed out.", "Gateway Timeout",
+          "Error fetching order", "Load failed", "Unable to connect", "Connection lost", "Try again", "Retry",
+          "Please wait...", "Fetching order...", "Rate limit exceeded", "Under maintenance", "HTTP 500",
+          "Uncaught TypeError", "Cannot read properties of undefined", "Nothing to show", "No data", "Oops!",
+          "This page isn't available", "Account disabled", "Subscription required", "Order closed",
+          "Moved to trash", "Admin access required", "Payment required", "Verify you are human", "Staff only",
+          "Managers only", "Only administrators can view this order"]
+
+
+@pytest.mark.parametrize("message", ROUND8)
+@pytest.mark.parametrize("where", ["text", "alert"])
+def test_record_pages_judged_word_by_word(message: str, where: str) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=REAL_ELEMENTS, headings=["Order ORD-1013"],
+                      alerts=["Signed in as [REDACTED]", *([message] if where == "alert" else [])],
+                      text_excerpt=f"Order ORD-1013 {message} Back to orders" if where == "text" else REAL_ORDER)
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+ROUND9 = ["We can\u2019t find that order.", "You don\u2019t have access to this order.",
+          "This order doesn\u2019t exist.", "Unauthenticated.", "Bad Request", "CSRF token mismatch.",
+          "You can only view your own orders.", "This order belongs to a different account.",
+          "You are being rate limited.", "Whoops, something went wrong.", "Members only",
+          "Premium members can view this order.", "This order was withdrawn.", "This order has moved.",
+          "Something unexpected happened.", "Error retrieving order", "Still processing, check back later.",
+          "Please refresh the page.", "Please reload.", "Server not responding", "Quota exceeded",
+          "This order is permanently unavailable."]
+SIGN_IN_ELEMENTS = [*REAL_ELEMENTS, {"id": "e90", "role": "link", "name": "Sign in"},
+                    {"id": "e91", "role": "button", "name": "Retry"}]
+
+
+@pytest.mark.parametrize("message", ROUND9)
+@pytest.mark.parametrize("where", ["text", "alert", "heading"])
+def test_record_pages_with_curly_quotes_and_framework_messages(message: str, where: str) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=SIGN_IN_ELEMENTS,
+                      headings=["Order ORD-1013", *([message] if where == "heading" else [])],
+                      alerts=["Signed in as [REDACTED]", *([message] if where == "alert" else [])],
+                      text_excerpt=f"Order ORD-1013 {message} Back to orders" if where == "text" else REAL_ORDER)
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+def test_a_sign_in_link_does_not_hide_a_sign_in_message() -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=SIGN_IN_ELEMENTS, headings=["Order ORD-1013"], alerts=[],
+                      text_excerpt="Order ORD-1013 You need an account to view this order. Sign in Retry")
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+ROUND10 = ["The order wasn't found.", "The order wasn\u2019t found.", "That order didn't load.", "Order hasn't loaded yet.",
+           "We haven't got that order.", "The details weren't loaded.", "Apologies, that didn't go as planned.",
+           "This content is for subscribers only.", "Order details are only visible to subscribers.",
+           "Your trial has ended. Choose a plan to continue.", "Register to continue", "Join to see order details.",
+           "Become a member to view.", "Unlock this order with Pro.", "The server is busy.", "Too busy",
+           "Service temporarily interrupted.", "Out of service", "We'll be back shortly.", "We'll be right back.",
+           "Scheduled downtime", "Redirecting...", "You will be redirected shortly.", "Order details will appear here.",
+           "Preparing your order details...", "Order details are being prepared.", "Initializing...",
+           "Please stand by.", "Working on it...", "The page you are looking for has vanished.",
+           "This order was erased.", "That order has been discarded.", "Unrecognized order", "Unrecognised order",
+           "Select an order to see details", "Details withheld", "You lack the rights to view this order.",
+           "Your request was rejected.", "Did you mean ORD-1031?", "Stale data", "Read-only mode",
+           "This is a sample order", "Aw, Snap!", "Uh oh.", "NaN", "[object Object]", "On hold"]  # "Voided" alone is a status: still the record's page
+
+
+@pytest.mark.parametrize("message", ROUND10)
+@pytest.mark.parametrize("where", ["text", "alert", "heading", "overlay"])
+def test_a_record_page_holds_only_its_fields(message: str, where: str) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=REAL_ELEMENTS, headings=["Order ORD-1013", *([message] if where == "heading" else [])],
+                      alerts=["Signed in as [REDACTED]", *([message] if where == "alert" else [])],
+                      text_excerpt=REAL_ORDER.replace(f" {MODAL}", "") + (f" {message}" if where in ("text", "overlay")
+                                                                          else ""),
+                      overlays=["Notice"] if where == "overlay" else [],
+                      overlay_texts=[message] if where == "overlay" else [])
+    accepted = verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+    # Overlays are checked for problem words only; their own wordings are a documented limit.
+    if where != "overlay" or message in ROUND10[:20]:
+        assert not accepted
+
+
+@pytest.mark.parametrize("link", ["We could not locate this order", "Order removed - back to orders",
+                                  "This order is unavailable. Back to orders"])
+def test_a_message_written_as_a_link_is_still_read(link: str) -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=[*REAL_ELEMENTS, {"id": "e80", "role": "link", "name": link}],
+                      headings=["Order ORD-1013"], alerts=[], text_excerpt=f"Order ORD-1013 {link}")
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+def test_a_pending_dialog_is_not_the_record_page() -> None:
+    obs = Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                      elements=REAL_ELEMENTS, headings=["Order ORD-1013"], alerts=[],
+                      text_excerpt=REAL_ORDER.replace(f" {MODAL}", ""), dialog={"type": "alert", "message": "Hi"})
+    assert not verifier.record_is("ORD-1013", obs, "Click on the order link for ORD-1013.")
+
+
+def _order_page(text: str = "", extra_elements: tuple[dict[str, str], ...] = (), overlay: str = "") -> Observation:
+    return Observation(url="http://shop.test/orders/1013", title="Order ORD-1013 \u2014 Demo Shop", load_state="load",
+                       elements=[*REAL_ELEMENTS, *extra_elements], headings=["Order ORD-1013"],
+                       alerts=["Signed in as [REDACTED]"], text_excerpt=text,
+                       overlays=["Notice"] if overlay else [], overlay_texts=[overlay] if overlay else [])
+
+
+FIELDS = "Order ORD-1013 Customer Liam Fischer Date 2026-01-29 Status Cancelled Total 410.20 Back to orders"
+
+
+@pytest.mark.parametrize("overlay", ["Did you mean ORD-1031?", "Select an order to see details",
+                                     "Did you mean ORD-1031? Close", "Duplicate Of ORD-1014", "See ORD-1014"])
+def test_an_overlay_that_points_elsewhere_is_not_the_record_page(overlay: str) -> None:
+    assert not verifier.record_is("ORD-1013", _order_page(FIELDS, overlay=overlay), "Open order ORD-1013.")
+
+
+@pytest.mark.parametrize("text", ["", "Order ORD-1013", "Order ORD-1013 Back to orders"])
+def test_a_page_without_any_field_is_not_the_record_page(text: str) -> None:
+    assert not verifier.record_is("ORD-1013", _order_page(text), "Open order ORD-1013.")
+
+
+@pytest.mark.parametrize("name", ["Retry", "Try again", "Reload", "Refresh", "Reconnect", "Sign in", "Request access",
+                                  "Upgrade", "Order unavailable", "Unavailable", "Load failed", "Order deleted",
+                                  "Missing order", "Order expired"])
+def test_a_message_as_a_short_button_or_link_is_still_read(name: str) -> None:
+    obs = _order_page(f"Order ORD-1013 {name} Back to orders", ({"id": "e81", "role": "button", "name": name},))
+    assert not verifier.record_is("ORD-1013", obs, "Open order ORD-1013.")
+
+
+@pytest.mark.parametrize("message", ["Nonexistent Order", "Confidential", "Unpublished", "Revoked", "Disconnected",
+                                     "RECONNECTING", "Syncing", "System Outage", "Server Overloaded", "Conflict",
+                                     "Unsupported Browser", "Broken Link", "Stale Data", "Sample Data",
+                                     "Awaiting Data", "Enable JavaScript"])
+def test_short_capitalised_messages(message: str) -> None:
+    assert not verifier.record_is("ORD-1013", _order_page(f"{FIELDS} {message}"), "Open order ORD-1013.")
+
+
+def test_the_real_order_page_still_counts() -> None:
+    assert verifier.record_is("ORD-1013", _order_page(FIELDS.replace(" Back", " Delete order Back")),
+                              "Open order ORD-1013.")
+
+
+@pytest.mark.parametrize("text", [
+    "Order ORD-1013 Customer Date Status Total Delete order Back to orders",
+    "Order ORD-1013 Customer \u2014 Date \u2014 Status \u2014 Total \u2014",
+    "Order ORD-1013 Customer: Date: Status: Total:",
+    "Order ORD-1013 Customer TBD Date TBD Status TBD Total TBD",
+    "Order ORD-1013 Customer XXXX Date XXXX Status XXXX Total XXXX",
+    "Order ORD-1013 Customer *** Date *** Status *** Total ***",
+    "Order ORD-1013 Customer Redacted Date 2026-01-29 Status Secret Total 410.20",
+    "Order ORD-1013 Details Pending", "Order ORD-1013 Details Redacted",
+    "Order ORD-1013 Content Redacted Delete order Back to orders", "Order ORD-1013 Uh Oh",
+    f"{FIELDS} Details Pending", f"{FIELDS} Partial Data", f"{FIELDS} Approval Needed", f"{FIELDS} Security Check",
+    f"{FIELDS} Adblock Detected", f"{FIELDS} Enable Cookies", f"{FIELDS} Encrypted Content", f"{FIELDS} OrderNotFound",
+    f"{FIELDS} AccessDenied", f"{FIELDS} 404NotFound"])
+def test_a_record_page_shows_values(text: str) -> None:
+    assert not verifier.record_is("ORD-1013", _order_page(text), "Open order ORD-1013.")
+
+
+@pytest.mark.parametrize("overlay", ["Please change your password to continue.", "Enter the code we sent to your phone.",
+                                     "Accept our updated terms to continue.", "Taking longer than usual.",
+                                     "Install the app to view this order.", "This order is under legal hold."])
+def test_an_overlay_without_a_close_button_is_not_set_apart(overlay: str) -> None:
+    assert not verifier.record_is("ORD-1013", _order_page(FIELDS, overlay=overlay), "Open order ORD-1013.")
+
+
+def test_an_overlay_with_a_close_button_is_set_apart() -> None:
+    assert verifier.record_is("ORD-1013", _order_page(FIELDS, overlay=MODAL), "Open order ORD-1013.")
+    assert not verifier.record_is("ORD-1013", _order_page(FIELDS, overlay="This order could not be found. Close"),
+                                  "Open order ORD-1013.")

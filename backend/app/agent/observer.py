@@ -37,6 +37,7 @@ class Observation:
     headings: list[str] = field(default_factory=list)
     alerts: list[str] = field(default_factory=list)
     overlays: list[str] = field(default_factory=list)
+    overlay_texts: list[str] = field(default_factory=list)  # each overlay's whole text, for code only (D56)
     text_excerpt: str = ""
     dialog: dict[str, Any] | None = None
     focused: str | None = None
@@ -179,6 +180,7 @@ async def observe(session: BrowserSession, token_budget: int,
     obs = Observation(
         url=raw["url"], title=raw.get("title", ""), load_state=load_state, elements=raw.get("elements", []),
         headings=raw.get("headings", []), alerts=raw.get("alerts", []), overlays=raw.get("overlays", []),
+        overlay_texts=[str(t) for t in raw.get("overlay_texts", [])],
         text_excerpt=raw.get("text_excerpt", ""), dialog=dialog, focused=raw.get("focused"),
         scroll_y=int(raw.get("scroll_y", 0) or 0), scroll_max=int(raw.get("scroll_max", 0) or 0),
         last_action_result=last_action_result, text_hash=str(raw.get("text_hash", "")),

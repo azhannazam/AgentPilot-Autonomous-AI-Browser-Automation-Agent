@@ -120,6 +120,7 @@ class RunContext:
     answers: list[tuple[bool, str]] = field(default_factory=list)
     # Datasets read from one page of a longer list: data_ref -> (first row number or None, rows in all or 0).
     data_parts: dict[str, tuple[int | None, int]] = field(default_factory=dict)
+    data_whole: set[str] = field(default_factory=set)  # read to the end, or the page said it shows all (D56)
     unsent_search: str | None = None  # the page where a search was typed and not sent yet
     pages_seen: list[str] = field(default_factory=list)  # text of the latest pages shown to the model
     records_seen: set[str] = field(default_factory=set)  # records of the task that were opened or used (D45)
