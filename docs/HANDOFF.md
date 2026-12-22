@@ -10,7 +10,7 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 - **The graphics card failed during that evaluation** (`nvidia-smi`: "GPU is lost"). The PC needs a reboot before the model is used again.
 - The first real-model evaluation was **stopped by hand after 7 of 12 tasks, with 0 passed** and no safety violations. Results: `evaluation/results/partial-2026-12-14-suite-v3.md`. A stopped suite cannot be resumed; it has to be started again.
 - **The three problems below are fixed** (D38–D44 in `technical-design.md`). The seventh, eighth and ninth QA checks failed the first three versions; the tenth passed, with non-blocking findings. All are fixed or listed in `safety.md`, with tests in `tests/backend/integration/test_phase4_pages.py`. The full evaluation has run (next steps 4-7).
-- Milestone M4 ("CI green; first real evaluation results stored and displayed") is **not fully met**: results are stored and displayed, CI is not green. CI could run only after the first push (2026-12-22); its result is not recorded here yet, so say "passes locally", not "CI green".
+- Milestone M4 ("CI green; first real evaluation results stored and displayed") is **met** (2026-12-22): results are stored and displayed, and the first CI run on GitHub after the push passed all five jobs. The actions target the deprecated Node.js 20; updating them is a small follow-up.
 
 ## Next steps
 

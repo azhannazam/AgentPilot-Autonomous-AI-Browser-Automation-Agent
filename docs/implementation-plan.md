@@ -7,8 +7,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 
 - **Phase:** 4 (evaluation and engineering quality) is **in progress**. Phases 1–3 are complete. Nothing has been published or tagged. The code was pushed once to the user's private GitHub repository (2026-12-22).
 - **Milestones:** M1 and M2 met. M3 met by automated tests with the scripted model; there has been no real-model chaos run.
-- **Milestone M4** ("CI green; first real evaluation results stored and displayed"): **not met yet**.
-  - The same checks CI runs pass locally. The CI workflow could first run after that push; its result is not recorded yet.
+- **Milestone M4** ("CI green; first real evaluation results stored and displayed"): **met on 2026-12-22**.
+  - CI on GitHub, first run after the push (2026-12-22, run 50965595376): all five jobs passed (backend, frontend, docker, secret scan, UI end-to-end). GitHub warned that the actions used target Node.js 20, which is deprecated.
   - The first complete real-model evaluation is stored and shown on the Evaluation page (2026-12-21, 6 of 12 passed). A second one after four improvements passed 13 of 36, a third after the fixes D49–D52 22 of 36 (2026-12-22).
 - **Where development stopped:** Phase 4 QA passed at its sixth check, its follow-up fixes are in, and all local suites pass. The three agent problems from the partial evaluation are fixed (D38–D44). The seventh, eighth and ninth QA checks (2026-12-21) failed the first three versions of those fixes; their findings are fixed with regression tests. The tenth check and its re-check passed; a few small fixes after the re-check are covered by tests only. The full evaluation has run: 6 of 12 passed. Four improvements followed (D45–D48). Their QA failed three times and passed at the fourth check. The second evaluation passed 13 of 36 runs, with a regression from the improvements and a graphics card failure during the suite.
 - **Latest (2026-12-22):** the causes of the second evaluation are fixed (D49–D52, item 4.13c), independent QA passed at the fifth round, and the third evaluation passed 22 of 36 with 0 safety violations.
