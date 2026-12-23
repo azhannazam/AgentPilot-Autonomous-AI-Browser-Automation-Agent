@@ -22,7 +22,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After D60 (2026-12-23):** QA19 passed at round 1 (item 4.13h). Ninth suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both.
 - **Pushed (2026-12-23):** up to 6da64de to the user's GitHub, at their request.
 - **After D61 (2026-12-23):** QA20 passed at round 1 (item 4.13i). Tenth suite **26 of 36**; sixth chaos suite **46 of 48**; no false success and 0 safety violations in both.
-- **Next action:** the user's choice: push the D61 commits (needs a new request), phone access from a real phone (`docs/phone-access.md`).
+- **Pushed (2026-12-23):** up to f74c50c, at the user's request.
+- **Next action:** the user's choice: phone access from a real phone (`docs/phone-access.md`).
 
 ## Phase 1 — Foundation (milestone M1)
 
