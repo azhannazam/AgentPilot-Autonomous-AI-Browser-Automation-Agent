@@ -520,6 +520,29 @@ async def test_a_count_from_one_page_is_refused_in_a_step_that_reads_all_pages(r
     assert "2 orders" not in (run.outcome_summary or "")
 
 
+@pytest.mark.parametrize(("task", "in_code"), [
+    ("Open the orders and tell me how many orders have the status Shipped.", True),
+    # A task that asks for more than the count is never decided in code (D56's narrow question).
+    ("Open the orders, tell me how many orders have the status Shipped and list them.", False)])
+async def test_a_right_count_in_a_step_that_asks_nothing_is_done_in_code(run_task: Any, task: str,
+                                                                         in_code: bool) -> None:
+    # D61, fifth chaos suite runs 18 and 19: after D60 refused the one-page "2", the right 15 in the same step
+    # ("Locate the orders table") went to the judge, which refused it. Here the judge refuses everything after step 1.
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    first = page("<p>Showing 1-10 of 30 orders</p>" + _ids(orders[:10], "Orders"), "Orders")
+    every = page("<p>Showing 1-30 of 30 orders</p>" + _ids(orders, "All orders"), "All orders")
+    _, _, steps, acts, _ = await run_task(
+        task, {"/": (200, first), "/all": (200, every)},
+        [plan(step("Open the orders"), step("Locate the orders table."), step("Look at the orders"))],
+        [go("/"), done(), _extract("Orders"), done("There are 2 orders with the status Shipped."), go("/all"),
+         _extract("All orders"), done("There are 6 orders with the status Shipped."),
+         {"tool": "give_up", "args": {"reason": "stop"}}], verify=REFUSE)
+    claims = [a.verification_json or "" for a in acts if a.tool_name == "step_done"]
+    assert "whole_count" in claims[1]
+    assert ("answer_in_data" in claims[2]) is in_code
+    assert (steps[1].result_note or "").startswith("data_check") is in_code
+
+
 async def test_the_highest_value_that_all_rows_give_is_done_without_the_judge(run_task: Any) -> None:
     rows = "".join(f"<tr><td>C-{i}</td><td>{n}</td><td>{t}</td></tr>" for i, (n, t) in enumerate(
         [("Ava Archer", "1200.00"), ("Chloe Okafor", "2384.22"), ("Rosa Lopez", "1108.73")]))

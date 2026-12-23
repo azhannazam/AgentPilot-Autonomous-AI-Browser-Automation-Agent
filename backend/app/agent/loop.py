@@ -1097,10 +1097,10 @@ class AgentLoop:
         asked = f"{step.description}\n{ctx.instruction}" if reports else step.description
         # Evidence that becomes the run's answer answers the task's question, whatever the step's words (D60: "Read all
         # pages of the orders table to count shipped orders" asks no count in its words, and its "2", the count of one
-        # page, went to the model judge, which accepted it after all 30 rows were read). Only for these refusals:
-        # what code accepts below stays decided by the step's own words.
-        whole = f"{step.description}\n{ctx.instruction}" if reports or (
-            not bad and hints.is_answer(step.description, evidence, ctx.instruction)) else step.description
+        # page, went to the model judge, which accepted it after all 30 rows were read). What code accepts below is
+        # decided by the step's words first, then for such evidence by the task's question alone (D61).
+        answers = not reports and not bad and hints.is_answer(step.description, evidence, ctx.instruction)
+        whole = f"{step.description}\n{ctx.instruction}" if reports or answers else step.description
         part = hints.part_of_total(whole, evidence, obs, [r for _, r in ctx.datasets.values()]) or \
             hints.from_part_of_data(whole, evidence, [(r, ctx.data_parts.get(ref)) for ref, (_, r) in
                                                       ctx.datasets.items()], task=ctx.instruction)
@@ -1109,12 +1109,19 @@ class AgentLoop:
                                         checks=[Check("whole_count", False, part)])
         # A count or highest value that all rows read give exactly is done in code: the model judge refused such right
         # answers (D56). Never for a step with its own check or a built-in one (a file, a summary): those decide.
-        backed = None if bad or step.expected_check_json or verifier.builtin_intent_check(
-            step.description, ctx.evidence) is not None else hints.backed_by_data(
-                asked, evidence, [(r, ref in ctx.data_whole, next((str(d["source"]) for d in ctx.dataset_info
-                                                                  if d["data_ref"] == ref), ""))
-                                  for ref, (_, r) in ctx.datasets.items()],
-                task=ctx.instruction, changed=bool(ctx.changes))
+        backed = None
+        if not bad and not step.expected_check_json and \
+                verifier.builtin_intent_check(step.description, ctx.evidence) is None:
+            data = [(r, ref in ctx.data_whole, next((str(d["source"]) for d in ctx.dataset_info
+                                                     if d["data_ref"] == ref), ""))
+                    for ref, (_, r) in ctx.datasets.items()]
+            backed = hints.backed_by_data(asked, evidence, data, task=ctx.instruction, changed=bool(ctx.changes))
+            # Evidence that becomes the run's answer in a step whose words ask nothing ("Locate the orders table"):
+            # the task's question alone decides, as for the refusals above (D61). The fifth chaos suite's judge refused
+            # the right 15 there ("the page only shows 5") after D60 had refused the one-page 2.
+            if backed is None and answers:
+                backed = hints.backed_by_data(ctx.instruction, evidence, data, task=ctx.instruction,
+                                              changed=bool(ctx.changes))
         if backed:
             verdict = verifier.StepVerdict(met=True, method="data_check", reason=backed,
                                            checks=[Check("answer_in_data", True, backed)])
