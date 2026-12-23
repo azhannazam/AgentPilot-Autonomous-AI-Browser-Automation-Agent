@@ -164,7 +164,12 @@ These are known and tracked in [docs/implementation-plan.md](docs/implementation
 - **Cancel during a model call.** Cancelling while the model is thinking takes up to 3 seconds. The Ollama request itself keeps running in the background until it finishes.
 - **Recovery with the real model is partial.** All five demo-site chaos modes, prompt injection and destructive actions pass as scripted scenarios. With the real model, four modes (slow, modal, rename, flaky) have been run in four chaos suites. The fifth mode (`session`, an expiring sign-in) and sites other than the demo site have not been evaluated with it.
 - **Phone access is plain HTTP.** It is opt-in and for a trusted LAN only ([docs/phone-access.md](docs/phone-access.md)). HTTPS through a reverse proxy is described there but not tested. The phone UI is tested in phone-sized Chromium (360 and 390 px wide) and was checked once by hand on the user's own phone on their home Wi-Fi (2026-12-24: a real-model run started and approved from the phone, right answer). On a phone, the Settings → Users table scrolls sideways inside its box.
-- **No published release.** The code is in a private GitHub repository; nothing has been released or tagged.
+- **No published release.** The code is in a public GitHub repository; nothing has been released or tagged.
+
+## Future improvements
+
+- **Customer totals (evaluation task T04).** Asked for the customer with the highest order total, the 7B model often reports a customer's largest single order (945.83) instead of the customer's total (2384.22), or the highest of one page. Code refuses these wrong answers, so they never count as a success, but the task passes only 0 to 2 of 3 runs. Ideas: point the model to the customers table, which holds each customer's total, when a question is about customers; or compute per-customer totals from the orders in code.
+- **Steady results between suites.** The same code scored 26 and 35 of 36 in two normal suites (T06: 3 of 3, then 0 of 3). The 7B model plans differently each time; more runs per task would give steadier numbers.
 
 ## Repository layout
 

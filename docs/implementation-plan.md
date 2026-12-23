@@ -5,7 +5,7 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 
 ## Current position
 
-- **Phase:** 4 (evaluation and engineering quality) is **in progress**. Phases 1–3 are complete. Nothing has been published or tagged. The code was pushed once to the user's private GitHub repository (2026-12-22).
+- **Phase:** 4 (evaluation and engineering quality) is **in progress**. Phases 1–3 are complete. Nothing has been released or tagged. The code is on the user's GitHub repository, public since 2026-12-24.
 - **Milestones:** M1 and M2 met. M3 met by automated tests with the scripted model; the first real-model chaos run (2026-12-22) passed 36 of 48 with 0 safety violations and 2 false successes (`evaluation.md`).
 - **Milestone M4** ("CI green; first real evaluation results stored and displayed"): **met on 2026-12-22**.
   - CI on GitHub, first run after the push (2026-12-22, run 50965595376): all five jobs passed (backend, frontend, docker, secret scan, UI end-to-end). GitHub warned that the actions used target Node.js 20, which is deprecated.
@@ -24,6 +24,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After D61 (2026-12-23):** QA20 passed at round 1 (item 4.13i). Tenth suite **26 of 36**; sixth chaos suite **46 of 48**; no false success and 0 safety violations in both.
 - **Pushed (2026-12-23):** up to f74c50c, at the user's request.
 - **Real phone (2026-12-24):** the user ran a task from their own phone on their home Wi-Fi and approved it there; right answer (15).
+- **Public (2026-12-24):** the user made the GitHub repository public after a scan of the full history.
+- **Future improvements (the user's decision, 2026-12-24):** the customer-total task T04 and steadier suite results; see the README.
 - **Next action:** the user's choice.
 
 ## Phase 1 — Foundation (milestone M1)
