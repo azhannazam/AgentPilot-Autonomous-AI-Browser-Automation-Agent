@@ -500,6 +500,26 @@ async def test_a_count_that_all_rows_give_is_done_without_the_judge(run_task: An
     assert (steps[1].result_note or "").startswith("data_check")
 
 
+async def test_a_count_from_one_page_is_refused_in_a_step_that_reads_all_pages(run_task: Any) -> None:
+    # D60, fourth chaos suite run 21: the step's own words ask no count, so the model judge alone decided its "2", the
+    # count of one page, and accepted it although all 30 rows had been read. Here the judge accepts everything.
+    orders = [(f"ORD-{i}", "Shipped" if i % 5 == 0 else "Pending", f"{i}.00") for i in range(30)]
+    first = page("<p>Showing 1-10 of 30 orders</p>" + _ids(orders[:10], "Orders"), "Orders")
+    every = page("<p>Showing 1-30 of 30 orders</p>" + _ids(orders, "All orders"), "All orders")
+    _, run, _, acts, _ = await run_task(
+        "Open the orders and tell me how many orders have the status Shipped.",
+        {"/": (200, first), "/all": (200, every)},
+        [plan(step("Open the orders"), step("Read all pages of the orders table to count shipped orders."),
+              step("Look at the orders"))],
+        [go("/"), done(), _extract("Orders"), go("/all"), _extract("All orders"),
+         done("There are 2 orders with the status Shipped."), done("There are 6 orders with the status Shipped."),
+         done("The orders are shown")], verify=[{"met": True, "reason": "ok"}] * 20)
+    claims = [a.verification_json or "" for a in acts if a.tool_name == "step_done"]
+    assert "whole_count" in claims[1] and "whole_count" not in claims[2]
+    assert run.status == "SUCCEEDED" and "6 orders" in (run.outcome_summary or "")
+    assert "2 orders" not in (run.outcome_summary or "")
+
+
 async def test_the_highest_value_that_all_rows_give_is_done_without_the_judge(run_task: Any) -> None:
     rows = "".join(f"<tr><td>C-{i}</td><td>{n}</td><td>{t}</td></tr>" for i, (n, t) in enumerate(
         [("Ava Archer", "1200.00"), ("Chloe Okafor", "2384.22"), ("Rosa Lopez", "1108.73")]))

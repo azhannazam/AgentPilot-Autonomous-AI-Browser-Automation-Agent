@@ -1095,8 +1095,14 @@ class AgentLoop:
             return verifier.StepVerdict(met=False, method="answer_check", reason=reason,
                                         checks=[Check("search_sent", False, reason)])
         asked = f"{step.description}\n{ctx.instruction}" if reports else step.description
-        part = hints.part_of_total(asked, evidence, obs, [r for _, r in ctx.datasets.values()]) or \
-            hints.from_part_of_data(asked, evidence, [(r, ctx.data_parts.get(ref)) for ref, (_, r) in
+        # Evidence that becomes the run's answer answers the task's question, whatever the step's words (D60: "Read all
+        # pages of the orders table to count shipped orders" asks no count in its words, and its "2", the count of one
+        # page, went to the model judge, which accepted it after all 30 rows were read). Only for these refusals:
+        # what code accepts below stays decided by the step's own words.
+        whole = f"{step.description}\n{ctx.instruction}" if reports or (
+            not bad and hints.is_answer(step.description, evidence, ctx.instruction)) else step.description
+        part = hints.part_of_total(whole, evidence, obs, [r for _, r in ctx.datasets.values()]) or \
+            hints.from_part_of_data(whole, evidence, [(r, ctx.data_parts.get(ref)) for ref, (_, r) in
                                                       ctx.datasets.items()], task=ctx.instruction)
         if part:
             return verifier.StepVerdict(met=False, method="answer_check", reason=part,
