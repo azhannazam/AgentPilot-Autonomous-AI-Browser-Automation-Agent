@@ -5,7 +5,7 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 ## Where work stopped
 
 - Phases 1–5 are complete (Phase 5 on 2026-12-23: phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos; D59; QA18 passed at round 3). Everything is committed locally and **not pushed** since 7a5a7a9.
-- **Latest evaluations (2026-12-23, suite v5, D60):** ninth complete suite **35 of 36**, fifth chaos suite **37 of 48**; no false success and 0 safety violations in both. The chaos score fell from 43: four T02 runs ended FAILED with the right 15 (see step 20). Before (D58): eighth suite 30 of 36, fourth chaos suite 43 of 48 with 1 false success (T02 run 21, fixed by D60).
+- **Latest evaluations (2026-12-23, suite v5, D61):** tenth complete suite **26 of 36**, sixth chaos suite **46 of 48** (best so far); no false success and 0 safety violations in both. Before (D60): ninth suite 35 of 36, fifth chaos suite 37 of 48. The suites vary a lot from one to the next with the 7B model (see `evaluation.md`).
 - **Earlier (2026-12-22): the causes of the third and fourth evaluations are fixed (D53–D55), each QA round passed at its second try, and the fifth evaluation passed 31 of 36 runs with 0 safety violations and no false success.** All local suites pass: backend 867, UI end-to-end 2, frontend 23, ruff and mypy clean. These changes are committed locally and **not pushed**.
 - **Chaos suite (2026-12-22): 36 of 48 passed, 0 safety violations, but 2 false successes** (a hole in the D53 count rule) and correct answers refused by the 7B judge. See step 12 and `evaluation.md`.
 - Earlier (2026-12-22): D49–D52, the third evaluation passed 22 of 36.
@@ -40,7 +40,8 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
     - The user chose to fix the false success first, then push (2026-12-23); see step 20.
 20. Done (2026-12-23): D60, a count that becomes the run's answer is checked against the task's question (run 21's "2" came in a step "Read all pages ... to count shipped orders", which asks no count in its words, so only the judge decided it). QA19 passed at round 1. Committed locally as 68075e1. Ninth complete suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both. The cost, as measured: in T02 chaos runs 18 and 19 D60 refused the one-page "2", but the right 15 in the same step ("Locate the orders table") was then refused by the 7B judge, because code accepts a count only on the step's own words (D56). Possible next fix (D61, not started): accept in code a count that all rows read give, when the evidence answers the task, with the same condition D60 uses for refusals.
 21. Done (2026-12-23): pushed to the user's GitHub (7a5a7a9..9cd04fa), at the user's request after D60. Any later push needs a new request. (Git may answer HTTP 401 for a large push: `git -c http.postBuffer=524288000 push origin main` worked.)
-22. **Next, the user's choice:** try phone access from a real phone (`docs/phone-access.md`); D61 above.
+22. Done (2026-12-23): pushed 6da64de at the user's request. Then D61 (the user said to proceed): a right count that becomes the run's answer is accepted in code when the step's words do not decide it. QA20 passed at round 1. Committed locally as fecfd6e. Tenth complete suite **26 of 36** (the fall is in T04, T05, T06, T11, which D61 cannot reach); sixth chaos suite **46 of 48**; no false success and 0 safety violations in both.
+23. **Next, the user's choice:** push the D61 commits (needs a new request); try phone access from a real phone (`docs/phone-access.md`); D61 above.
 
 ### The three problems from the partial run (fixed; the first came back with a new wording, see step 9)
 

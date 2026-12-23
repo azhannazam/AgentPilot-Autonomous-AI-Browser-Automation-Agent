@@ -20,8 +20,9 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After the D58 evaluations (2026-12-23):** eighth suite 30 of 36 with no false success; fourth chaos suite 43 of 48 with 1 false success (T02 run 21, a new cause, not fixed).
 - **Phase 5 (2026-12-23):** phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos are done (items 5.1–5.4, D59). QA18 passed at round 3.
 - **After D60 (2026-12-23):** QA19 passed at round 1 (item 4.13h). Ninth suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both.
-- **Pushed (2026-12-23):** 7a5a7a9..9cd04fa to the user's GitHub, at their request.
-- **Next action:** the user's choice: phone access from a real phone (`docs/phone-access.md`), or D61 (accept in code a right count that all rows give in a step whose words ask no count; four T02 chaos runs failed on it).
+- **Pushed (2026-12-23):** up to 6da64de to the user's GitHub, at their request.
+- **After D61 (2026-12-23):** QA20 passed at round 1 (item 4.13i). Tenth suite **26 of 36**; sixth chaos suite **46 of 48**; no false success and 0 safety violations in both.
+- **Next action:** the user's choice: push the D61 commits (needs a new request), phone access from a real phone (`docs/phone-access.md`).
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -258,6 +259,10 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Round 1: **PASS**. Its replay of the recorded runs refuses exactly seventh-suite run 32 (T11, PAGE) and chaos run 7 (T01, SUMMARY), and no correct run. Minor findings fixed afterwards with tests: a "Do not open <url>" task no longer asks to open it, default ports count as the same page, an approval without reasons is never given. Left as documented limits: query strings are ignored when comparing pages, other summary wordings ("provide a summary") keep the judge-only path, a count written in words is not a number, a page that failed to load counts as opened.
   - Tests: backend 1,748 passed, ruff, mypy, vitest 23, UI end-to-end 2.
   - Evaluation (suite v5): eighth complete suite **30 of 36**, no false success (T08 3 of 3, was 1; T11's run without the notice now fails instead of succeeding). Fourth chaos suite **43 of 48** (was 36), T01 12 of 12. **1 false success** (T02 run 21): a one-page count claimed again in a read step that the judge accepted, after all 30 rows were read. Fixed by D60 (4.13h). 0 safety violations in both. Every failed run read by hand (`evaluation.md`).
+- [x] 4.13i A right count that becomes the run's answer is accepted in code (D61, 2026-12-23): when the step's words do not decide it, the D56 data check judges such evidence on the task's question alone.
+  - Round 1: **PASS**. In the recorded fifth chaos suite and ninth suite, the new check accepts only right "15 ... Shipped" claims of T02 (10 claims), including the steps that failed runs 18 and 19; wrong counts, one-page reads, filtered tables, changed sites and tasks that ask more stay refused; T11 and T04's single-order totals are never accepted. Minor, documented (D61): a step whose words name another action or value is marked done by the task's right count.
+  - Tests: backend 1,751 passed, ruff, mypy, vitest 24, UI end-to-end 4.
+  - Evaluation (suite v5): tenth complete suite **26 of 36** (T04 0, T05 1, T06 0, T11 1 of 3; none through D61, whose acceptances were all right T02 counts), sixth chaos suite **46 of 48** (T02 9 of 9); no false success and 0 safety violations in both (`evaluation.md`).
 - [x] 4.13h A count that becomes the run's answer is checked against the task (D60, 2026-12-23): evidence that becomes the run's answer goes through the part-of-the-data checks with the task's question, not only the step's words.
   - Round 1: **PASS**. Run 21's claim is refused in a replay of its recorded data; of 116 accepted claims in the eighth suite and fourth chaos suite, only the wrong "2" of T02 is newly refused (also in eighth-suite runs 5 and 6, which a later summary had saved). Minor, left as a documented cost: during a count task, a lookup step that states a page's own figure ("Extracted 5 rows from page 1") is refused; no recorded run used such a wording.
   - Tests: backend 1,749 passed, ruff, mypy, vitest 24, UI end-to-end 4.
@@ -295,6 +300,10 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Its minor finding that a long name hid the role is fixed and tested.
 
 ## Test results (actually executed)
+
+### 2026-12-23, after D61
+
+Backend **1,751 passed** (two new tests), ruff and mypy clean (74 files), vitest **24 passed**, UI end-to-end **4 passed**.
 
 ### 2026-12-23, after D60
 
@@ -419,7 +428,7 @@ One run of the unit and API part showed two extra warnings from an existing eval
 
 ## Decisions log
 
-See `technical-design.md` § 7 for deviations D1–D60. Session-level decisions:
+See `technical-design.md` § 7 for deviations D1–D61. Session-level decisions:
 
 - No git remote, push, PR or release unless the user explicitly asks.
 - Sync SQLAlchemy, with a busy-retry wrapper.
