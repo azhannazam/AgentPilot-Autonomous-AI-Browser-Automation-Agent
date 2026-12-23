@@ -5,7 +5,7 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 ## Where work stopped
 
 - Phases 1–5 are complete (Phase 5 on 2026-12-23: phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos; D59; QA18 passed at round 3). Everything is committed locally and **not pushed** since 7a5a7a9.
-- **Latest evaluations (2026-12-23, suite v5, D58):** eighth complete suite **30 of 36**, no false success; fourth chaos suite **43 of 48**, **1 false success** (T02 run 21, a new cause, not fixed). 0 safety violations in both.
+- **Latest evaluations (2026-12-23, suite v5, D60):** ninth complete suite **35 of 36**, fifth chaos suite **37 of 48**; no false success and 0 safety violations in both. The chaos score fell from 43: four T02 runs ended FAILED with the right 15 (see step 20). Before (D58): eighth suite 30 of 36, fourth chaos suite 43 of 48 with 1 false success (T02 run 21, fixed by D60).
 - **Earlier (2026-12-22): the causes of the third and fourth evaluations are fixed (D53–D55), each QA round passed at its second try, and the fifth evaluation passed 31 of 36 runs with 0 safety violations and no false success.** All local suites pass: backend 867, UI end-to-end 2, frontend 23, ruff and mypy clean. These changes are committed locally and **not pushed**.
 - **Chaos suite (2026-12-22): 36 of 48 passed, 0 safety violations, but 2 false successes** (a hole in the D53 count rule) and correct answers refused by the 7B judge. See step 12 and `evaluation.md`.
 - Earlier (2026-12-22): D49–D52, the third evaluation passed 22 of 36.
@@ -35,10 +35,11 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 16. Done (2026-12-23): D58, the user chose to fix the remaining causes first. QA17 passed at round 1. Committed locally.
 17. Done (2026-12-23): eighth complete suite 30 of 36 (no false success; T04 0 of 3 on customer totals, T09 one run over its action limit, T11 two runs never opened the notice and failed). Fourth chaos suite 43 of 48 with 1 false success. Every failed run read; `evaluation.md`.
 18. Done (2026-12-23): Phase 5 (items 5.1–5.4 in `implementation-plan.md`, D59). QA18 failed rounds 1 and 2 (long URL, then long display name, widened the 360 px pages) and passed round 3.
-19. **Next, the user's choice:**
+19. After Phase 5, the choices were:
     - Try phone access from a real phone on the home Wi-Fi (`docs/phone-access.md`). Only a phone-sized browser has been tested. `npm run lan` may raise a Windows firewall prompt; allow it on private networks only.
-    - Fix the new false-success cause (it would be D60, with QA and both evaluations again). In T02 run 21 the model claimed a one-page count (2) in a "read all pages" step that has no code check, and the judge accepted it. All 30 rows had been read (15 Shipped). Idea: before a how-many answer is accepted, compare its number with a count over the rows the run read.
-    - Push to GitHub. This needs a new request from the user.
+    - The user chose to fix the false success first, then push (2026-12-23); see step 20.
+20. Done (2026-12-23): D60, a count that becomes the run's answer is checked against the task's question (run 21's "2" came in a step "Read all pages ... to count shipped orders", which asks no count in its words, so only the judge decided it). QA19 passed at round 1. Committed locally as 68075e1. Ninth complete suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both. The cost, as measured: in T02 chaos runs 18 and 19 D60 refused the one-page "2", but the right 15 in the same step ("Locate the orders table") was then refused by the 7B judge, because code accepts a count only on the step's own words (D56). Possible next fix (D61, not started): accept in code a count that all rows read give, when the evidence answers the task, with the same condition D60 uses for refusals.
+21. **Next, the user's choice:** push the local commits (the user asked for it after D60); try phone access from a real phone (`docs/phone-access.md`); D61 above.
 
 ### The three problems from the partial run (fixed; the first came back with a new wording, see step 9)
 

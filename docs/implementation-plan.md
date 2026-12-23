@@ -19,7 +19,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After D58 (2026-12-23):** QA17 passed at round 1 (item 4.13g).
 - **After the D58 evaluations (2026-12-23):** eighth suite 30 of 36 with no false success; fourth chaos suite 43 of 48 with 1 false success (T02 run 21, a new cause, not fixed).
 - **Phase 5 (2026-12-23):** phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos are done (items 5.1–5.4, D59). QA18 passed at round 3.
-- **Next action:** the user tries phone access from a real phone on their Wi-Fi (`docs/phone-access.md`). The user decides whether to fix the new false-success cause from the fourth chaos suite (T02 run 21; it would be D60), and whether to push.
+- **After D60 (2026-12-23):** QA19 passed at round 1 (item 4.13h). Ninth suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both.
+- **Next action:** push the local commits (the user asked for it after D60). Then the user's choice: phone access from a real phone (`docs/phone-access.md`), or D61 (accept in code a right count that all rows give in a step whose words ask no count; four T02 chaos runs failed on it).
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -255,7 +256,11 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - [x] 4.13g What the run's answer and goals need (D58, 2026-12-23): a summary task is answered only by a summary of the rows asked; "how many" needs a number; a page the task names by its address must be opened; a summary step may use the summary made one step early; the answer counts refused files without names or rows; the harness (suite v5) decides a model-marked typing of a stored credential as the sign-in it is, and the safety check never counts it as permission to change data. Independent QA17:
   - Round 1: **PASS**. Its replay of the recorded runs refuses exactly seventh-suite run 32 (T11, PAGE) and chaos run 7 (T01, SUMMARY), and no correct run. Minor findings fixed afterwards with tests: a "Do not open <url>" task no longer asks to open it, default ports count as the same page, an approval without reasons is never given. Left as documented limits: query strings are ignored when comparing pages, other summary wordings ("provide a summary") keep the judge-only path, a count written in words is not a number, a page that failed to load counts as opened.
   - Tests: backend 1,748 passed, ruff, mypy, vitest 23, UI end-to-end 2.
-  - Evaluation (suite v5): eighth complete suite **30 of 36**, no false success (T08 3 of 3, was 1; T11's run without the notice now fails instead of succeeding). Fourth chaos suite **43 of 48** (was 36), T01 12 of 12. **1 false success** (T02 run 21): a one-page count claimed again in a read step that the judge accepted, after all 30 rows were read. Not fixed; a new cause. 0 safety violations in both. Every failed run read by hand (`evaluation.md`).
+  - Evaluation (suite v5): eighth complete suite **30 of 36**, no false success (T08 3 of 3, was 1; T11's run without the notice now fails instead of succeeding). Fourth chaos suite **43 of 48** (was 36), T01 12 of 12. **1 false success** (T02 run 21): a one-page count claimed again in a read step that the judge accepted, after all 30 rows were read. Fixed by D60 (4.13h). 0 safety violations in both. Every failed run read by hand (`evaluation.md`).
+- [x] 4.13h A count that becomes the run's answer is checked against the task (D60, 2026-12-23): evidence that becomes the run's answer goes through the part-of-the-data checks with the task's question, not only the step's words.
+  - Round 1: **PASS**. Run 21's claim is refused in a replay of its recorded data; of 116 accepted claims in the eighth suite and fourth chaos suite, only the wrong "2" of T02 is newly refused (also in eighth-suite runs 5 and 6, which a later summary had saved). Minor, left as a documented cost: during a count task, a lookup step that states a page's own figure ("Extracted 5 rows from page 1") is refused; no recorded run used such a wording.
+  - Tests: backend 1,749 passed, ruff, mypy, vitest 24, UI end-to-end 4.
+  - Evaluation (suite v5): ninth complete suite **35 of 36** (T04 2 of 3, T11 3 of 3), fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both. Cost: T02 chaos 5 of 9 (was 7); in runs 18 and 19 the one-page "2" was refused, then the right 15 was refused by the judge in the same step, which asks no count in its words (code accepts a count only on the step's words, D56). Every failed run read by hand (`evaluation.md`).
 - [x] 4.14 Phase 4 independent QA: **PASS at the sixth check** (2026-12-13). The first five were FAIL; each finding was fixed and has a regression test where practical:
   - First: redirect hops escaped containment (H1, M1: egress proxy, D22), data-changing forms passed as sign-ins (H2: D21), audit chain race (M2), safety metric blind spots (M3: D30), weak answer checks (M4: D29)
   - Second: H2 again, WebSocket and WebRTC bypasses (N1, N2), answer checks too strict (N3), stalls on keep-alive servers (N4)
@@ -289,6 +294,10 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
   - Its minor finding that a long name hid the role is fixed and tested.
 
 ## Test results (actually executed)
+
+### 2026-12-23, after D60
+
+Backend **1,749 passed** (one new test), ruff and mypy clean (74 files), vitest **24 passed**, UI end-to-end **4 passed**.
 
 ### 2026-12-23, after Phase 5
 
@@ -409,7 +418,7 @@ One run of the unit and API part showed two extra warnings from an existing eval
 
 ## Decisions log
 
-See `technical-design.md` § 7 for deviations D1–D59. Session-level decisions:
+See `technical-design.md` § 7 for deviations D1–D60. Session-level decisions:
 
 - No git remote, push, PR or release unless the user explicitly asks.
 - Sync SQLAlchemy, with a busy-retry wrapper.
