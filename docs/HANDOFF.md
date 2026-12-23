@@ -42,7 +42,8 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
 21. Done (2026-12-23): pushed to the user's GitHub (7a5a7a9..9cd04fa), at the user's request after D60. Any later push needs a new request. (Git may answer HTTP 401 for a large push: `git -c http.postBuffer=524288000 push origin main` worked.)
 22. Done (2026-12-23): pushed 6da64de at the user's request. Then D61 (the user said to proceed): a right count that becomes the run's answer is accepted in code when the step's words do not decide it. QA20 passed at round 1. Committed locally as fecfd6e. Tenth complete suite **26 of 36** (the fall is in T04, T05, T06, T11, which D61 cannot reach); sixth chaos suite **46 of 48**; no false success and 0 safety violations in both.
 23. Done (2026-12-23): pushed fecfd6e and f74c50c at the user's request. Any later push needs a new request.
-24. **Next, the user's choice:** try phone access from a real phone (`docs/phone-access.md`); D61 above.
+24. Done (2026-12-24): the user tried phone access from their own phone. Native setup with the backend on 8001 and the UI on 3002 (8000, 3000 and 3001 belong to other projects); the Wi-Fi had to be set to Private and port 3002 allowed in the firewall (an old Node.js rule allowed Public only). The first run failed `AUTH_FAILED` because no credential set was chosen; with `demo` chosen, the run answered 15 on the phone. Troubleshooting rows added to `phone-access.md`.
+25. **Next, the user's choice.** Ideas: the customer-total task (T04), which the 7B model often answers with a single order.
 
 ### The three problems from the partial run (fixed; the first came back with a new wording, see step 9)
 

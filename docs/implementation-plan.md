@@ -23,7 +23,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **Pushed (2026-12-23):** up to 6da64de to the user's GitHub, at their request.
 - **After D61 (2026-12-23):** QA20 passed at round 1 (item 4.13i). Tenth suite **26 of 36**; sixth chaos suite **46 of 48**; no false success and 0 safety violations in both.
 - **Pushed (2026-12-23):** up to f74c50c, at the user's request.
-- **Next action:** the user's choice: phone access from a real phone (`docs/phone-access.md`).
+- **Real phone (2026-12-24):** the user ran a task from their own phone on their home Wi-Fi and approved it there; right answer (15).
+- **Next action:** the user's choice.
 
 ## Phase 1 — Foundation (milestone M1)
 
@@ -281,7 +282,7 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - [x] 5.1 Phone access on a trusted LAN (D59, 2026-12-23): [`docs/phone-access.md`](phone-access.md).
   - Nothing is opened by default. Docker publishes only the UI port, on `HOST`. Natively, `npm run lan` serves the built UI on all interfaces; the backend, Ollama and the demo site stay on the laptop.
   - The UI's proxy drops a client's own forwarding headers, so a LAN device cannot choose the address the sign-in lockout counts. Before the fix, seven failed sign-ins with changing fake addresses were never locked out (`tests/e2e/test_lan_proxy.py`).
-  - Not tested: a real phone, Docker and the optional HTTPS proxy. A real phone on the user's Wi-Fi is the remaining check.
+  - Not tested: Docker and the optional HTTPS proxy. A real phone was checked by hand by the user on 2026-12-24 (a run started and approved from the phone, right answer).
 - [x] 5.2 Phone UI pass at 360 px (spec NFR-12), with `tests/e2e/test_ui_phone_360.py`:
   - every page is checked for sideways scrolling, with a long URL in the instruction and a long display name;
   - every approval is decided with one tap, from the run page's dialog and from the banner, on buttons of at least 44 px that the bottom bar does not cover.

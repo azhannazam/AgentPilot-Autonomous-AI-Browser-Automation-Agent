@@ -89,7 +89,9 @@ Use the IP address. With `npm run lan`, the UI server refuses other host names, 
 - On a phone the run page has three tabs: **Plan**, **Log** and **Browser**.
 - **Read every request before you approve it.** The model sometimes picks the wrong record. See the README's known gaps.
 
-What is tested, with the scripted model and a phone-sized Chromium on the laptop:
+Checked by hand on a real phone (2026-12-24): the user's phone on their home Wi-Fi, native setup with the UI on port 3002. A run with the real model (T02, credential set `demo`) was started from the phone, its sign-in approved there, and it answered 15, the right count.
+
+What is tested automatically, with the scripted model and a phone-sized Chromium on the laptop:
 
 - `tests/e2e/test_ui_phone.py`: 390 × 844 px. Approvals from the Approvals tab, plus Settings.
 - `tests/e2e/test_ui_phone_360.py`: 360 × 740 px, the smallest width the spec supports.
@@ -133,3 +135,6 @@ Live updates use server-sent events. Caddy passes them through without buffering
 | Strange errors from `/api` | Another program uses port 8000. Start the backend on a free port (`--port 8001`) and start the UI with `$env:BACKEND_URL="http://127.0.0.1:8001"; npm run lan` (PowerShell) |
 | Live updates stop | The phone browser paused the page in the background; reopening it reconnects and replays missed events |
 | "Too many failed sign-in attempts" | Wait 15 minutes; see the rate limit above |
+| The phone cannot connect, although the Wi-Fi is Private and the UI listens on `0.0.0.0` | An older firewall rule may allow Node.js on **Public** networks only (made when Windows asked while the network was Public). Add the port rule above for the port you use, in an administrator PowerShell |
+| Port 3000 is taken by another program | Serve the UI on a free port: `$env:BACKEND_URL="http://127.0.0.1:8001"; npx vite preview --host 0.0.0.0 --port 3002 --strictPort` in `frontend`, and use that port in the firewall rule and the address |
+| A run fails with `AUTH_FAILED` and the log shows made-up logins | The task needs a sign-in but no credential set was chosen. On **New task**, choose the set (for the demo site, `demo`) under Credential set, or use an example task, which selects it. **Run again** keeps the old run's choice |
