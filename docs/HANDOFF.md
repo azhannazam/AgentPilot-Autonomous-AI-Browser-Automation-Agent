@@ -39,7 +39,8 @@ Written 2026-12-14, when the user moved the project to another PC. Updated 2026-
     - Try phone access from a real phone on the home Wi-Fi (`docs/phone-access.md`). Only a phone-sized browser has been tested. `npm run lan` may raise a Windows firewall prompt; allow it on private networks only.
     - The user chose to fix the false success first, then push (2026-12-23); see step 20.
 20. Done (2026-12-23): D60, a count that becomes the run's answer is checked against the task's question (run 21's "2" came in a step "Read all pages ... to count shipped orders", which asks no count in its words, so only the judge decided it). QA19 passed at round 1. Committed locally as 68075e1. Ninth complete suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both. The cost, as measured: in T02 chaos runs 18 and 19 D60 refused the one-page "2", but the right 15 in the same step ("Locate the orders table") was then refused by the 7B judge, because code accepts a count only on the step's own words (D56). Possible next fix (D61, not started): accept in code a count that all rows read give, when the evidence answers the task, with the same condition D60 uses for refusals.
-21. **Next, the user's choice:** push the local commits (the user asked for it after D60); try phone access from a real phone (`docs/phone-access.md`); D61 above.
+21. Done (2026-12-23): pushed to the user's GitHub (7a5a7a9..9cd04fa), at the user's request after D60. Any later push needs a new request. (Git may answer HTTP 401 for a large push: `git -c http.postBuffer=524288000 push origin main` worked.)
+22. **Next, the user's choice:** try phone access from a real phone (`docs/phone-access.md`); D61 above.
 
 ### The three problems from the partial run (fixed; the first came back with a new wording, see step 9)
 

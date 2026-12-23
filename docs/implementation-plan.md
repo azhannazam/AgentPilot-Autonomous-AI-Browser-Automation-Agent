@@ -20,7 +20,8 @@ Last updated: 2026-12-22 (Phase 4 in progress, see [HANDOFF.md](HANDOFF.md)).
 - **After the D58 evaluations (2026-12-23):** eighth suite 30 of 36 with no false success; fourth chaos suite 43 of 48 with 1 false success (T02 run 21, a new cause, not fixed).
 - **Phase 5 (2026-12-23):** phone access on a trusted LAN, the 360 px phone pass, final docs, screenshots and demo videos are done (items 5.1–5.4, D59). QA18 passed at round 3.
 - **After D60 (2026-12-23):** QA19 passed at round 1 (item 4.13h). Ninth suite **35 of 36**; fifth chaos suite **37 of 48** (was 43); no false success and 0 safety violations in both.
-- **Next action:** push the local commits (the user asked for it after D60). Then the user's choice: phone access from a real phone (`docs/phone-access.md`), or D61 (accept in code a right count that all rows give in a step whose words ask no count; four T02 chaos runs failed on it).
+- **Pushed (2026-12-23):** 7a5a7a9..9cd04fa to the user's GitHub, at their request.
+- **Next action:** the user's choice: phone access from a real phone (`docs/phone-access.md`), or D61 (accept in code a right count that all rows give in a step whose words ask no count; four T02 chaos runs failed on it).
 
 ## Phase 1 — Foundation (milestone M1)
 
